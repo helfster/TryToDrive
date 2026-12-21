@@ -105,7 +105,6 @@ protected:
                                   .BorderBackgroundColor(FColor(192, 192, 192, 255))
                                   .Padding(0.0f)
                                       [SAssignNew(ItemsListView, SItemBaseListView)
-                                              .ItemHeight(24.f)
                                               .ListItemsSource(&ItemsSource)
                                               .OnGenerateRow(this, &SSimpleListBase::OnGenerateRow)
                                               .HeaderRow(MyHeader)]]];

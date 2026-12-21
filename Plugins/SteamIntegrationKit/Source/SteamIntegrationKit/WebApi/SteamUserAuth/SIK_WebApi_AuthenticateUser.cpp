@@ -25,7 +25,7 @@ void USIK_WebApi_AuthenticateUser::Activate()
 void USIK_WebApi_AuthenticateUser::AddFieldsToRequestContent(TSharedRef<FJsonObject> JsonObject)
 {
 	Super::AddFieldsToRequestContent(JsonObject);
-	JsonObject->SetStringField("steamid", Var_SteamId);
-	JsonObject->SetStringField("sessionkey", Var_SessionKey);
-	JsonObject->SetStringField("encrypted_loginkey", Var_EncryptedLoginKey);
+	JsonObject->SetStringField(TEXT("steamid"), Var_SteamId);
+	JsonObject->SetStringField(TEXT("sessionkey"), Var_SessionKey);
+	JsonObject->SetStringField(TEXT("encrypted_loginkey"), Var_EncryptedLoginKey);
 }

@@ -26,11 +26,11 @@ void USIK_WebApi_GetFriendList::Activate()
 void USIK_WebApi_GetFriendList::AddFieldsToRequestContent(TSharedRef<FJsonObject> JsonObject)
 {
 	Super::AddFieldsToRequestContent(JsonObject);
-	JsonObject->SetStringField("key", Var_Key);
-	JsonObject->SetStringField("steamid", Var_SteamId);
+	JsonObject->SetStringField(TEXT("key"), Var_Key);
+	JsonObject->SetStringField(TEXT("steamid"), Var_SteamId);
 	if(Var_Relationship.Len() > 0)
 	{
-		JsonObject->SetStringField("relationship", Var_Relationship);
+		JsonObject->SetStringField(TEXT("relationship"), Var_Relationship);
 	}
 	FString UrlParameters = "?key=" + Var_Key + "&steamid=" + Var_SteamId + "&relationship=" + Var_Relationship;
 	SteamUrl += UrlParameters;

@@ -16,13 +16,13 @@ void USteamWebApi::AuthenticateUser(const FString& SteamId, const TArray<uint8>&
     FString RequestMethod = "POST";
 
     TSharedRef<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
-    JsonObject->SetStringField("steamid", SteamId);
+    JsonObject->SetStringField(TEXT("steamid"), SteamId);
 
     FString SessionKeyBase64 = FBase64::Encode(SessionKey);
     FString EncryptedLoginKeyBase64 = FBase64::Encode(EncryptedLoginKey);
 
-    JsonObject->SetStringField("sessionkey", SessionKeyBase64);
-    JsonObject->SetStringField("encrypted_loginkey", EncryptedLoginKeyBase64);
+    JsonObject->SetStringField(TEXT("sessionkey"), SessionKeyBase64);
+    JsonObject->SetStringField(TEXT("encrypted_loginkey"), EncryptedLoginKeyBase64);
 
     MakeHttpRequest(Url, RequestMethod, JsonObject, OnComplete);
 }

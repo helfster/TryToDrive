@@ -2,6 +2,8 @@
 
 
 #include "SIKSettings.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 
 #if WITH_EDITOR
 #include "UnrealEdMisc.h"
@@ -9,7 +11,6 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #endif
 
 #if PLATFORM_WINDOWS
@@ -21,7 +22,6 @@
 #endif
 #define LOCTEXT_NAMESPACE "SIK"
 
-FString ProjectEngineIniPath = FPaths::ProjectConfigDir() / TEXT("DefaultEngine.ini");
 
 static bool SetEnvironmentVariable_CrossPlatform(const TCHAR* VariableName, const TCHAR* Value)
 {
@@ -78,6 +78,7 @@ USIKSettings::USIKSettings()
 	SectionName = TEXT("Steam Integration Kit");
 	if(GConfig)
 	{
+		const FString ProjectEngineIniPath = FConfigCacheIni::NormalizeConfigIniPath(FPaths::ProjectConfigDir() / TEXT("DefaultEngine.ini"));
 		bool bIsSteamEnabled = false;
 		if(!GConfig->GetBool(TEXT("OnlineSubsystemSteam"), TEXT("bEnabled"), bIsSteamEnabled, ProjectEngineIniPath))
 		{
