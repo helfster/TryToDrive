@@ -27,7 +27,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "SteamIntegrationKit",
+			"Name": "OnlineSubsystemSteam",
 			"Enabled": true
 		},
 		{

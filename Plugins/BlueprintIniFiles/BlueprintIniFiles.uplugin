@@ -10,7 +10,7 @@
 	"DocsURL": "https://market.jinou.ovh/documentation/show?id=70",
 	"MarketplaceURL": "com.epicgames.launcher://ue/Fab/product/7b5f269f-7582-46ee-839e-d30cb4257b26",
 	"SupportURL": "https://discord.com/invite/2NXKYbxjUG",
-	"EngineVersion": "5.5.0",
+	"EngineVersion": "5.9.0",
 	"CanContainContent": true,
 	"Installed": true,
 	"Modules": [

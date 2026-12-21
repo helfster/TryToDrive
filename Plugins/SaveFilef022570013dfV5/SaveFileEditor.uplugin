@@ -10,7 +10,7 @@
 	"DocsURL": "https://www.hubberstudios.com/docs/savefileeditor/index.html",
 	"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/product/489bec9346e0467c95a16185f42ab7cb",
 	"SupportURL": "https://discord.gg/ep4t93D93p",
-	"EngineVersion": "5.5.0",
+	"EngineVersion": "5.9.0",
 	"CanContainContent": false,
 	"Installed": true,
 	"Modules": [
