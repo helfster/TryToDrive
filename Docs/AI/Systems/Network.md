@@ -2,6 +2,27 @@
 
 [DefaultEngine.ini](../../../Config/DefaultEngine.ini) задаёт Steam, SteamSocketsNetDriver и резервный IpNetDriver. В [проекте](../../../TryToDrive.uproject) включены OnlineSubsystemSteam, SteamSockets, SteamIntegrationKit, AdvancedSessions, AdvancedSteamSessions и SmoothSyncPlugin. Для проблем сборки проверь путь реально загруженного плагина в логе. В Plugins есть одноимённые дескрипторы AdvancedSessions и AdvancedSteamSessions на разных уровнях. До выяснения активной копии не меняй их.
 
+## Реальные флаги событий
+
+Проверено через GetEventReplication 21.12.2026. Смотри на владельца узла и флаг. Например, RPC_Throttle_Client у контроллера исполняется на сервере. Multicast на контроллере ограничен экземплярами этого контроллера, которые существуют у получателей.
+
+| Владелец | Событие | Режим | Reliable |
+|---|---|---|---|
+| controller_base | RPC_Throttle_Client, RPC_Brake_Client, SoloJump_Client | RunOnServer | Да |
+| controller_base | RPC_Throttle_Server, RPC_Brake_Server, SoloJump_Server | Multicast | Да |
+| controller_base | CoopJumpPrepare_Client, CoopJumpCancel_Client | RunOnServer | Нет |
+| controller_base | CoopJumpPrepare_Server, CoopJumpCancel_Server | Multicast | Нет |
+| controller_base | Restart - Server / Restart - Client | RunOnServer / Multicast | Да |
+| player_bike | RPC_Throttle, RPC_Brake | Multicast | Да |
+| player_bike | SoloJump | NotReplicated | — |
+| player_bike | CoopJump_Prepare, CoopJump_Cancel | RunOnOwningClient | Нет |
+| player_bike | OnCoopJumpPrepare - Sync, OnCoopJumpCancel - Sync | Multicast | Нет |
+| gameplay_state | Show Guide - Server, Hide Guide - Server, DoJumpCount | Multicast | Нет |
+| gameplay_state | Send Checkpoints Ach | Multicast | Да |
+| gameFinisher | Finish Game - Host / Finish Game - Client | RunOnServer / Multicast | Нет |
+
+У player_bike по умолчанию Replicates включён, Replicate Movement выключен. Есть поле smooth_sync. Для controller_base._bikeReference GetVariableReplication вернул None, в OnRep__bikeReference найден только вход функции без exec-продолжения. При пропаже ссылки смотри локальную [инициализацию](../Architecture.md). У gameFinisher по умолчанию Replicates выключен. [Проверка финиша](Track.md) требует двух игроков.
+
 ## Клиентские запросы
 
 - Для Server RPC найди реплицируемого актора с соединением владельца или его реплицируемый компонент. На сервере проверяй право действия, цель и условия. HasAuthority показывает роль экземпляра. Для [рестарта](Restart.md) проверь также отказ при недопустимой точке.

@@ -1,6 +1,13 @@
 # Прогресс и настройки
 
-В base/myGameInstance встречаются base/SavDataLib, base/SavData/SavData и SavData_struct. В SavDataLib также найдены SavType, Checkpoint, lib_restart, restartSystem и statRecorder. Для настроек проверь base/ConfDataLib и systems/configSystem/configComp. По [карте связей](../Architecture.md) нельзя определить фактический слот и формат. Найди вызывающий граф.
+## Два связанных пути сохранения
+
+1. **Прогресс.** [Контрольная точка](Restart.md) вызывает base/SavDataLib → Push Sav. В ветках функции есть Pull Sav или создание объекта, Collect PlaySav Data и обновление массива PlaySav в SavData_struct. Успешный путь записи проходит Save Mapper → SaveGameToSlot → MoveFile → DeleteFile. Далее есть StoreStats и условный UpdateCloudSave. У каждой файловой операции проверяй фактический путь и выход ошибки.
+2. **Состояние карты.** В SavDataLib → Save Mapper вызываются Make Slot, Map Save Data и Save Game Map у myGameInstance. В этой ветке используется отдельный класс /Game/content0/data/1_Save/Save_Mapper. В Load Game Map видны FileExists, CopyFile, LoadGameFromSlot, приведение к Save_Mapper, сохранение ссылки, Difficult Temp, Bike Transform и Checkpoint Key. При отсутствии данных есть ветка CreateSaveGameObject.
+
+Pull Sav читает через FileExists → CopyFile → LoadGameFromSlot → приведение к base/SavData/SavData, обновляет cachedData и удаляет временный файл. В одной из веток вызывается LoadSavData. Для выбора записи проверь Select Single SavData и Select Coop SavData. При неверном ключе изучи Fix Checkpoint Error, где перебираются ключи и обновляется cachedData. Отдельно проверь, вызывалась ли функция в проблемном сценарии.
+
+Для Steam проверь обёртки UpdateCloudSave и LoadFromCloud и настройку Steam Cloud Setup в systems/configSystem/configComp. Граф вызова не подтверждает завершение облачной операции. При диагностике сравни прогресс PlaySav, объект карты и фактическую позицию после OnPlaySavLoad в [GameMode](../Architecture.md).
 
 ## Нативные функции
 

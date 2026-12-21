@@ -1,6 +1,13 @@
 # Рестарт и контрольные точки
 
-В base/controller_base есть пути к input/actions/ia_restart и systems/restartSystem/restartSystem. В последнем найдены Checkpoint, player_bike, player_avatar, myGameInstance и statRecorder. В lib_restart есть ссылка на Checkpoint. Это точки поиска по [пакетам](../Architecture.md).
+## Что происходит в графах
+
+- **Точка.** В systems/restartSystem/Checkpoint событие OnComponentBeginOverlap сначала вызывает Set Is Load? False. После условий, приведения к player_bike и Is Checkpoint Valid успешная ветка проходит Checkpoint UI → Set Checkpoint Key → обновление data_StatRecord и записи time.time_checkpoint → Push Sav. В компоненте restartSystem функция Set Checkpoint Key записывает ключ, вызывает Set Gameplay Boolean и OnCheckpointAchieved. На этот сигнал подписывается gamemode_base в Checkpoint Achievement Handler.
+- **Кнопка.** В controller_base → imc_base → Restart событие ia_restart проходит Control Check → Restart - Server. После проверок вызывается Restart - Client → Respawn. См. [режимы RPC](Network.md).
+- **Падение.** В Tick компонента restartSystem условие и DoOnce ведут в Inc Fall Stat → Respawn. В Inc Fall Stat есть отдельная запись stat_jk_restart. При расхождении счётчиков отличай автоматическое падение от ручного возврата.
+- **Общий путь.** Respawn вызывает RespawnEvent. Через DoOnce и bIsRestarting запускается затемнение, затем Delay 0,3 с, работа с камерой player_avatar, сброс линейной скорости в ноль и SetActorTransform. В графе есть Checkpoint → Get Respawn Point. Таймер enableCameraLag ставится на 0,2 с, затем по основной цепочке вызывается OnRespawn и меняется bIsRestarting. Для статистики ищи restarts.restarts и restarts_total.
+
+В прочитанной цепочке RespawnEvent используется перенос существующего объекта. Создание байка при старте вынесено в [controller_base](../Architecture.md). Respawn Debug имеет отдельный короткий путь.
 
 ## Если возврат происходит не туда
 

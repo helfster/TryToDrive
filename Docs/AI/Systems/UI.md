@@ -1,6 +1,11 @@
 # HUD, меню и ввод
 
-В base/hud_gameplay_base найден путь к ui/uw_gameplay_base. В виджете есть ссылки на base/controller_base, myGameInstance, ui/gameplay/uw_checkpoint, uw_gameplay_keyHelper и uw_gameplay_timer. Проверь, какой HUD создаётся на текущей [карте](../Architecture.md). Для подсказок устройств смотри systems/controlHelper/controlHelper и systems/controlHelper/ui/uw_control_helper.
+## Жизненный цикл HUD
+
+- На [картах заезда](../Architecture.md) BeginPlay в hud_gameplay_base связан с CreateWidget(uw_gameplay_base) → запись ui_reference. В выгрузке exec у записи нет продолжения к AddToViewport. При пропаже HUD первым делом проверь, где именно виджет добавляется на экран. Это наблюдение по графу, видимость в игре не проверялась.
+- В Construct у uw_gameplay_base есть подписки OnContrllerDeviceChanged (именно так названо в проекте) и On Control Changed у controller_base. В обработчике управления есть SetVisibility и ForceLoad. Смена устройства начинается в myGameInstance → On Any Key Event, где задаётся bIsController и вызывается OnContrllerDeviceChanged.
+- uw_gameplay_timer получает Stat Recorder при Construct и обновляет текст в Tick. В Checkpoint → Show UI есть доступ к hud_gameplay_base, анимация вперёд, Delay 3 с и обратная анимация. Проверь фактический вызов Show UI в проверяемой ветке.
+- Пауза в controller_base → Pause Nodes создаёт uw_menu из main_menu_new. Тот же класс использует [mm_hud](Lobby.md). Перед изменением проверь оба контекста. Для подсказок устройств смотри systems/controlHelper/controlHelper и systems/controlHelper/ui/uw_control_helper.
 
 ## После меню пропало управление
 
