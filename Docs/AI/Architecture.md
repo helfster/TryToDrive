@@ -50,3 +50,17 @@
 [Модуль](../../Source/TryToDrive/TryToDrive.Build.cs) · [редактор](../../Source/TryToDriveEditor.Target.cs) · [игра](../../Source/TryToDrive.Target.cs). После C++ собирай TryToDriveEditor Win64 Development. Для изменений упаковки проверь также игровой target и запуск сборки. После смены UE сверь EngineAssociation, оба Target.cs и совместимость включённых плагинов.
 
 В [DefaultGame.ini](../../Config/DefaultGame.ini) указаны bCookAll=True, bCookMapsOnly=False, MapsToCook с /Game/content0/worlds/overworld/overworld и NonUFS-путь Data. Единственная строка MapsToCook не доказывает состав сборки. Проверь итоговый staged-каталог, запуск из меню и загрузку мира, особенно при строковых путях. Для проблем соединения см. [сеть](Systems/Network.md).
+
+## Сборка для Steam через браузер
+
+22.12.2026, UE 5.9, Win64. Загрузка ZIP через Steamworks прошла с **Shipping**. Ветка Steam называется `development` (App ID 3621700, Depot ID 3621701). Причина прежнего `Failure` после 100% загрузки Development не установлена.
+
+1. Подготовь актуальную копию проекта без данных входа и собери для неё TryToDriveEditor Win64 Development. Для игры используй следующую команду с абсолютными путями к проекту и новой папке результата.
+
+```bat
+RunUAT.bat BuildCookRun -project="<project>\TryToDrive.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -allmaps -stage -pak -compressed -archive -archivedirectory="<output>" -nopublish -nocompileeditor -utf8output
+```
+
+2. Оставь отладочные файлы, не передавай `-nodebuginfo`. Включи в ZIP содержимое `<output>\Windows` без внешней папки. В корне должны быть `TryToDrive.exe`, `Engine`, `TryToDrive`, `NOTICES.txt` и все три свежих `Manifest_{DebugFiles,NonUFSFiles,UFSFiles}_Win64.txt`. Сохрани PDB текущей сборки. Исключи `steam_appid.txt`.
+3. Сохрани `Engine/Binaries/ThirdParty/Steamworks/Steamv164/Win64/steam_api64.dll` и добавь её копию рядом с `TryToDrive/Binaries/Win64/TryToDrive-Win64-Shipping.exe`. При смене SDK проверь версию DLL.
+4. Проверенный вариант — `TTD-Shipping.zip`, Deflate уровня 2 без ZIP64, меньше 2048 МБ. Проверь CRC, файлы DebugFiles и NonUFS, пути UFS через UnrealPak -List с учётом точек монтирования и запуск распакованной игры. Для ручной загрузки передай ZIP пользователю. Старый Upload-Dev.cmd привязан к хешу прежнего Development-архива.

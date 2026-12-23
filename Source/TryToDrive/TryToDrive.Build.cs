@@ -12,7 +12,7 @@ public class TryToDrive : ModuleRules
 
 
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		PrivateDependencyModuleNames.AddRange(new string[] { "OnlineSubsystem", "OnlineSubsystemUtils", "Json", "EnhancedInput", "Slate", "SlateCore" });
 
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemSteam");
 
