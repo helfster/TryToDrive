@@ -22,6 +22,7 @@ class APracticeLink;
 class FSubsystemCollectionBase;
 class IInputProcessor;
 class SWidget;
+class UChaosWheeledVehicleMovementComponent;
 class UObject;
 class UWorld;
 
@@ -53,6 +54,33 @@ class UPracticeWorld : public UWorldSubsystem
     int32 Serial = 0;
     double Deadline = 0;
     FTimerHandle AckTimer;
+
+  private:
+    struct FSetting
+    {
+        int64 Minimum;
+        int64 Percent = 100;
+        int64 Adjusted(int32 Delta) const;
+    };
+
+    TSharedRef<SWidget> WithTuningPanel(TSharedRef<SWidget> TeleportMenu);
+    TSharedRef<SWidget> TuningRow(FSetting &Setting, const TCHAR *Tag, const TCHAR *Title, const TCHAR *Hint);
+    void SetPercent(FSetting &Setting, int64 Value);
+    void ApplyTuning(UChaosWheeledVehicleMovementComponent &Move, const FSetting *Changed);
+    void RefreshTuning();
+    void RestoreInputRates();
+    void StopRepeat();
+
+    FSetting Grip{50};
+    FSetting Throttle{5};
+    FSetting Steering{5};
+    TWeakObjectPtr<UChaosWheeledVehicleMovementComponent> TunedMovement;
+    TOptional<float> BaseThrottleRate;
+    TOptional<float> BaseSteeringRate;
+    TWeakObjectPtr<class UChaosVehicleWheel> TunedWheel;
+    FTimerHandle TuningTimer;
+    FTimerHandle RepeatTimer;
+    bool bRepeated = false;
 };
 
 UCLASS(Transient, NotBlueprintable)

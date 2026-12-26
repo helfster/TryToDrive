@@ -134,6 +134,8 @@ void UPracticeWorld::Deinitialize()
         {
             World->GetTimerManager().ClearTimer(AckTimer);
         }
+        World->GetTimerManager().ClearTimer(TuningTimer);
+        RestoreInputRates();
         if (Keys.IsValid())
         {
             if (FSlateApplication::IsInitialized())
@@ -344,6 +346,7 @@ void UPracticeWorld::Toggle()
                .BorderBackgroundColor(FLinearColor(0.02f, 0.02f, 0.02f, 0.7f))
                .HAlign(HAlign_Center)
                .VAlign(VAlign_Center)[SNew(SBox).WidthOverride(330).HeightOverride(480)[Scroll]];
+    Menu = WithTuningPanel(Menu.ToSharedRef());
     W->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef(), 100);
     PC->bShowMouseCursor = true;
     FInputModeGameAndUI Mode;
@@ -547,6 +550,7 @@ void UPracticeWorld::Jump(TWeakObjectPtr<AActor> Point, bool bStart)
 
 void UPracticeWorld::Close()
 {
+    StopRepeat();
     if (!Menu.IsValid())
         return;
     if (GetWorld() && GetWorld()->GetGameViewport())
