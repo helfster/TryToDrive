@@ -7,6 +7,11 @@ public class TryToDrive : ModuleRules
 	public TryToDrive(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+        // Explicit opt-in for private Shipping tests only.
+        const bool testShipping = false;
+        PrivateDefinitions.Add("TT_ENABLE_PRACTICE=" +
+            ((Target.Configuration != UnrealTargetConfiguration.Shipping || testShipping) ? "1" : "0"));
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "ChaosVehicles", "ChaosVehiclesCore", "PhysicsCore", "Chaos", "ChaosSolverEngine" });
 
