@@ -1,4 +1,7 @@
 #include "HybridBikeMovementComponent.h"
+#include "TTDChaosRules.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Containers/Queue.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
@@ -8,6 +11,23 @@ static TAutoConsoleVariable<int32> CVarHybridWheels(TEXT("ttd.HybridWheels"), 1,
 
 namespace HybridBike
 {
+// The physics thread samples the same lower arc on every edge contact.
+struct FTreadArc
+{
+    struct FSample { float Sin, Cos; };
+    FSample Samples[21];
+
+    FTreadArc()
+    {
+        for (int32 Index = -10; Index <= 10; ++Index)
+        {
+            const float Angle = FMath::DegreesToRadians(float(Index) * 7.5f);
+            Samples[Index + 10] = {FMath::Sin(Angle), FMath::Cos(Angle)};
+        }
+    }
+};
+static const FTreadArc TreadArc;
+
 static bool NeedsTreadTest(UWorld *World, const FHitResult &Hit, const FVector &Right, float Radius,
                            const FCollisionQueryParams &Params, const FCollisionResponseParams &Response)
 {
@@ -69,10 +89,9 @@ static void Refine(UWorld *World, FHitResult &Hit, FVector Start, FVector End, F
     if (Forward.IsNearlyZero())
         return;
     FHitResult Best(1.f);
-    for (int32 i = -10; i <= 10; ++i)
+    for (const auto& Direction : TreadArc.Samples)
     {
-        const float Angle = FMath::DegreesToRadians(float(i) * 7.5f);
-        const FVector Offset = (Radius - TreadRadius) * (Forward * FMath::Sin(Angle) - Up * FMath::Cos(Angle));
+        const FVector Offset = (Radius - TreadRadius) * (Forward * Direction.Sin - Up * Direction.Cos);
         FHitResult Sample;
         World->SweepSingleByChannel(Sample, Start + Offset, End + Offset, FQuat::Identity, ECC_WorldDynamic,
                                     FCollisionShape::MakeSphere(TreadRadius), Params, Response);
@@ -94,11 +113,133 @@ static void Refine(UWorld *World, FHitResult &Hit, FVector Start, FVector End, F
 
     Hit = Best;
 }
+
+// Sample the lower arc of the rotating tire. Start/end are the hub sweep, not the ground.
+static void OvalTrace(UWorld* World, FHitResult& Hit, FVector Start, FVector End, FVector Right,
+                      float Base, float Oval, float Angle, const FCollisionQueryParams& Params,
+                      const FCollisionResponseParams& Response)
+{
+    constexpr float Tread = 2.f;
+    const FVector Up = (Start - End).GetSafeNormal();
+    const FVector Forward = FVector::CrossProduct(Right, Up).GetSafeNormal();
+    const float A = Base * (1.f + Oval) - Tread;
+    const float B = Base * (1.f - Oval) - Tread;
+    float S, C;
+    FMath::SinCos(&S, &C, Angle);
+    const FVector Major = Forward * C + Up * S;
+    const FVector Minor = Up * C - Forward * S;
+    const float Bottom = FMath::Atan2(-B * C, -A * S);
+    FHitResult Best(1.f);
+    for (int32 I = -12; I <= 12; ++I)
+    {
+        const float Phi = Bottom + I * (PI / 24.f);
+        const FVector Offset = Major * (A * FMath::Cos(Phi)) + Minor * (B * FMath::Sin(Phi));
+        FHitResult Sample;
+        if (!World->SweepSingleByChannel(Sample, Start + Offset, End + Offset, FQuat::Identity,
+                ECC_WorldDynamic, FCollisionShape::MakeSphere(Tread), Params, Response)) continue;
+        if (FMath::Abs(FVector::DotProduct(Sample.ImpactNormal, Right)) > 0.78f && FMath::Abs(Sample.ImpactNormal.Z) < 0.45f)
+            continue;
+        if (!Best.bBlockingHit || Sample.Time < Best.Time)
+        {
+            Best = Sample;
+            Best.Location -= Offset;
+            Best.TraceStart = Start;
+            Best.TraceEnd = End;
+        }
+    }
+    Hit = Best;
+}
 } // namespace HybridBike
+
+struct FTTDBikeCommands
+{
+    TQueue<FTTDBikeShape, EQueueMode::Spsc> Pending;
+};
 
 class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
 {
+    TSharedRef<FTTDBikeCommands, ESPMode::ThreadSafe> Commands;
+    FTTDBikeShape Shape;
+    FVector StockMount[2] = {};
+    FVector Delta[2] = {};
+    float StockRadius[2] = {};
+
   public:
+    explicit FHybridBikeSimulation(TSharedRef<FTTDBikeCommands, ESPMode::ThreadSafe> InCommands)
+        : Commands(MoveTemp(InCommands)) {}
+
+    virtual void UpdateState(float DeltaTime, const FChaosVehicleAsyncInput& Input,
+                             Chaos::FRigidBodyHandle_Internal* Handle) override
+    {
+        if (PVehicle && PVehicle->Wheels.Num() == 2 && PVehicle->Suspension.Num() == 2)
+        {
+            FTTDBikeShape Next;
+            if (Commands->Pending.Dequeue(Next))
+            {
+                while (Commands->Pending.Dequeue(Next)) {}
+                if (!Shape.Code)
+                {
+                    for (int32 I = 0; I < 2; ++I)
+                    {
+                        StockMount[I] = PVehicle->Suspension[I].GetLocalRestingPosition();
+                        StockRadius[I] = PVehicle->Wheels[I].GetEffectiveRadius();
+                    }
+                }
+                Shape = Next;
+                const FTTDBikeGeometry Layout(Shape, StockMount[0], StockMount[1], StockRadius[0], StockRadius[1]);
+                for (int32 I = 0; I < 2; ++I)
+                {
+                    Delta[I] = Layout.AxleDelta[I];
+                    PVehicle->Suspension[I].SetLocalRestingPosition(StockMount[I] + Delta[I]);
+                    PVehicle->Wheels[I].SetWheelRadius(Shape.Radius(I, StockRadius[I]));
+                }
+            }
+            if (Shape.Code == 6)
+            {
+                for (int32 I = 0; I < 2; ++I)
+                {
+                    auto& Wheel = PVehicle->Wheels[I];
+                    Wheel.SetWheelRadius(Shape.Radius(I, StockRadius[I], Wheel.GetAngularPosition()));
+                }
+            }
+        }
+        UChaosWheeledVehicleSimulation::UpdateState(DeltaTime, Input, Handle);
+    }
+
+    virtual void ApplySuspensionForces(float DeltaTime, TArray<FWheelTraceParams>& Params) override
+    {
+        if (!Shape.Code || WheelState.TraceResult.Num() != 2 || Params.Num() != 2)
+            return UChaosWheeledVehicleSimulation::ApplySuspensionForces(DeltaTime, Params);
+
+        // Chaos constraint anchors stay at the original hardpoints. Express each contact
+        // target in that frame just for the solver. Slip and friction use the real hit.
+        FVector Saved[2];
+        for (int32 I = 0; I < 2; ++I)
+        {
+            FHitResult& Hit = WheelState.TraceResult[I];
+            Saved[I] = Hit.Location;
+            if (Hit.bBlockingHit && Params[I].SweepShape == ESweepShape::Spherecast)
+                Hit.Location -= VehicleState.VehicleWorldTransform.TransformVector(Delta[I]);
+        }
+        UChaosWheeledVehicleSimulation::ApplySuspensionForces(DeltaTime, Params);
+        for (int32 I = 0; I < 2; ++I) WheelState.TraceResult[I].Location = Saved[I];
+    }
+
+    virtual void ApplyWheelFrictionForces(float DeltaTime) override
+    {
+        if (Shape.Code != 7 || !PVehicle || PVehicle->Wheels.Num() != 2)
+            return UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(DeltaTime);
+
+        // Both lateral models are per-wheel. Keep longitudinal drive, braking and F10 grip intact.
+        auto& A = PVehicle->Wheels[0];
+        auto& B = PVehicle->Wheels[1];
+        TGuardValue<float> AC(A.CorneringStiffness, A.CorneringStiffness * Shape.Grip);
+        TGuardValue<float> BC(B.CorneringStiffness, B.CorneringStiffness * Shape.Grip);
+        TGuardValue<float> AG(A.LateralSlipGraphMultiplier, A.LateralSlipGraphMultiplier * Shape.Grip);
+        TGuardValue<float> BG(B.LateralSlipGraphMultiplier, B.LateralSlipGraphMultiplier * Shape.Grip);
+        UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(DeltaTime);
+    }
+
     virtual void PerformSuspensionTraces(const TArray<Chaos::FSuspensionTrace> &SuspensionTrace,
                                          FCollisionQueryParams &TraceParams,
                                          FCollisionResponseContainer &CollisionResponse,
@@ -106,18 +247,26 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
     {
         UChaosWheeledVehicleSimulation::PerformSuspensionTraces(SuspensionTrace, TraceParams, CollisionResponse,
                                                                 WheelTraceParams);
-        if (!World || !PVehicle || !CVarHybridWheels.GetValueOnAnyThread())
+        if (!World || !PVehicle || Shape.Code == 7 || (!CVarHybridWheels.GetValueOnAnyThread() && Shape.Code != 6))
             return;
         for (int32 i = 0; i < SuspensionTrace.Num(); ++i)
         {
             FHitResult &Hit = WheelState.TraceResult[i];
-            if (!Hit.bBlockingHit || WheelTraceParams[i].SweepShape != ESweepShape::Spherecast)
+            if ((!Hit.bBlockingHit && Shape.Code != 6) || WheelTraceParams[i].SweepShape != ESweepShape::Spherecast)
                 continue;
             const auto &Trace = SuspensionTrace[i];
             const FVector Up = (Trace.Start - Trace.End).GetSafeNormal();
             const float Radius = PVehicle->Wheels[i].GetEffectiveRadius();
             const FVector Right =
                 VehicleState.VehicleRightAxis.RotateAngleAxis(PVehicle->Wheels[i].GetSteeringAngle(), Up);
+            if (Shape.Code == 6 && i < 2)
+            {
+                FCollisionQueryParams OvalParams = TraceParams;
+                OvalParams.bTraceComplex = WheelTraceParams[i].SweepType == ESweepType::ComplexSweep;
+                HybridBike::OvalTrace(World, Hit, Trace.Start + Up * Radius, Trace.End, Right, StockRadius[i],
+                    Shape.Scale, -PVehicle->Wheels[i].GetAngularPosition(), OvalParams, FCollisionResponseParams(CollisionResponse));
+                continue;
+            }
             if (Hit.Normal.Z > 0.9999f || FMath::Abs(FVector::DotProduct(Hit.Normal, Right)) * Radius <= 2.f)
                 continue;
             FCollisionQueryParams LocalParams = TraceParams;
@@ -130,6 +279,89 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
 
 TUniquePtr<Chaos::FSimpleWheeledVehicle> UHybridBikeMovementComponent::CreatePhysicsVehicle()
 {
-    VehicleSimulationPT = MakeUnique<FHybridBikeSimulation>();
+    RiderCollision.Reset();
+    ShapeCommands = MakeShared<FTTDBikeCommands, ESPMode::ThreadSafe>();
+    if (Shape.Code) ShapeCommands->Pending.Enqueue(Shape);
+    VehicleSimulationPT = MakeUnique<FHybridBikeSimulation>(ShapeCommands.ToSharedRef());
     return UChaosVehicleMovementComponent::CreatePhysicsVehicle();
+}
+
+void UHybridBikeMovementComponent::SetChaosShape(const FTTDBikeShape& Next)
+{
+    if (!Shape.Code && !Next.Code) return;
+    RiderCollision.Reset();
+    Shape = Next;
+    if (ShapeCommands) ShapeCommands->Pending.Enqueue(Shape);
+    if (UpdatedPrimitive) UpdatedPrimitive->WakeAllRigidBodies();
+}
+
+void UHybridBikeMovementComponent::UpdateState(float DeltaTime)
+{
+    if (USkeletalMeshComponent* Body = Cast<USkeletalMeshComponent>(UpdatedPrimitive))
+        RiderCollision.Step(*this, *Body, Shape, DeltaTime);
+
+#if WITH_EDITOR && TT_ENABLE_PRACTICE
+    if (DriveSample.IsSet())
+    {
+        TGuardValue<float> Turn(RawSteeringInput, float(DriveSample->X));
+        TGuardValue<float> Gas(RawThrottleInput, float(DriveSample->Y));
+        TGuardValue<float> Brake(RawBrakeInput, float(DriveSample->Z));
+        Super::UpdateState(DeltaTime);
+        return;
+    }
+#endif
+    // Transform only this simulation sample. Never feed an inverted value back
+    // into the next sample, or overwrite held keys or practice tuning.
+    bWaitingForForwardAfterLoad = TTDWaitForForward(bWaitingForForwardAfterLoad, RawThrottleInput);
+    switch (ChaosDrive)
+    {
+    case EChaosDrive::SwappedAxes:
+    {
+        const auto Axes = FTTDChaosInput::SwapAxes(RawSteeringInput, RawThrottleInput, RawBrakeInput);
+        TGuardValue<float> Turn(RawSteeringInput, Axes.Turn);
+        TGuardValue<float> Gas(RawThrottleInput, Axes.Throttle);
+        TGuardValue<float> Brake(RawBrakeInput, Axes.Brake);
+        Super::UpdateState(DeltaTime);
+        return;
+    }
+    case EChaosDrive::Sensitive:
+    {
+        TGuardValue<float> Steer(RawSteeringInput, TTDSharpAxis(RawSteeringInput));
+        TGuardValue<float> Throttle(RawThrottleInput, TTDSharpAxis(RawThrottleInput));
+        TGuardValue<float> Stop(RawBrakeInput, TTDSharpAxis(RawBrakeInput));
+        TGuardValue<float> Gas(ThrottleInputRate.RiseRate, ThrottleInputRate.RiseRate * 8.f);
+        TGuardValue<float> Brake(BrakeInputRate.RiseRate, BrakeInputRate.RiseRate * 7.f);
+        TGuardValue<float> Turn(SteeringInputRate.RiseRate, SteeringInputRate.RiseRate * 12.f);
+        TGuardValue<float> Release(SteeringInputRate.FallRate, SteeringInputRate.FallRate * 9.f);
+        Super::UpdateState(DeltaTime);
+        return;
+    }
+    case EChaosDrive::Inverted:
+    {
+        TGuardValue<float> Turn(RawSteeringInput, -RawSteeringInput);
+        Swap(RawBrakeInput, RawThrottleInput);
+        Super::UpdateState(DeltaTime);
+        Swap(RawBrakeInput, RawThrottleInput);
+        return;
+    }
+    case EChaosDrive::Cruise:
+    {
+        if (bWaitingForForwardAfterLoad)
+        {
+            TGuardValue<float> Idle(RawThrottleInput, 0.f);
+            Super::UpdateState(DeltaTime);
+            return;
+        }
+        TGuardValue<float> Gas(RawThrottleInput, TTDCruiseThrottle(GetForwardSpeed(), RawBrakeInput));
+        const bool bWasReverse = bReverseAsBrake;
+        bReverseAsBrake = false;
+        if (GetTargetGear() < 0)
+            SetTargetGear(1, true);
+        Super::UpdateState(DeltaTime);
+        bReverseAsBrake = bWasReverse;
+        return;
+    }
+    default:
+        Super::UpdateState(DeltaTime);
+    }
 }

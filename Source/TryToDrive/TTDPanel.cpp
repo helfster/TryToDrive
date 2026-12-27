@@ -4,30 +4,21 @@
 #include "GameFramework/PlayerController.h"
 void UTTDDiagnostics::TickInput()
 {
-    if (W()->GetFirstPlayerController() && W()->GetFirstPlayerController()->WasInputKeyJustPressed(EKeys::F8))
-    {
-        bPanel = !bPanel;
-    }
-
-    UGameViewportClient *V = W()->GetGameViewport();
     APlayerController *PC = W()->GetFirstPlayerController();
+    if (PC && PC->WasInputKeyJustPressed(EKeys::F8))
+        bPanel = !bPanel;
 
-    if (!bPanel || !V || !PC || (PanelViewport.IsValid() && PanelViewport.Get() != V))
+    UGameViewportClient *V = bPanel && PC ? W()->GetGameViewport() : nullptr;
+    if (!V)
     {
         if (Panel.IsValid())
-        {
             RemovePanel();
-        }
-        Panel.Reset();
-        PanelViewport.Reset();
-        PanelTime = 0.0;
-        if (!bPanel)
-        {
-            return;
-        }
+        return;
     }
+    if (Panel.IsValid() && PanelViewport.Get() != V)
+        RemovePanel();
 
-    if (!Panel.IsValid() && bPanel && V)
+    if (!Panel.IsValid())
     {
         Panel = SNew(STextBlock)
                     .Margin(FMargin(15, 80, 0, 0))

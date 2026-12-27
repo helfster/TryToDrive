@@ -22,8 +22,7 @@ void UTTDDiagnostics::ComparePose(FVector Location, FRotator Rotation, float Ser
     const float AgeMs = (float)((ServerNow - (double)ServerTime) * 1000.0);
     const float IntervalMs = LastSnapshot > 0.0 ? (float)(Now - LastSnapshot) : 0.0f;
     BikeError = RawDistCm;
-    Row(TEXT("pose"), TEXT("host"),
-        FString::Printf(TEXT("%.1f,%.2f,%.1f,%.1f,%.1f"), RawDistCm, AngDeg, AgeMs, IntervalMs, BikeError));
+    Row(TEXT("pose"), TEXT("host"), {RawDistCm, AngDeg, AgeMs, IntervalMs, BikeError});
     LastSnapshot = Now;
 }
 
@@ -50,7 +49,12 @@ void UTTDDiagnostics::TrackPose(float Dt)
     const FVector Pred = PrevPos + PrevVel * Dt;
     const float Err = FVector::Dist(P, Pred);
     const double N = Now();
-    JumpTimes.RemoveAll([N](double T) { return N - T > 60; });
+    // Samples are appended in monotonic clock order. Only the prefix can expire.
+    int32 Expired = 0;
+    while (Expired < JumpTimes.Num() && N - JumpTimes[Expired] > 60.0)
+        ++Expired;
+    if (Expired > 0)
+        JumpTimes.RemoveAt(0, Expired, EAllowShrinking::No);
     Corrections = JumpTimes.Num();
     if (Dt < 0.1f && Err > 10.f && N > NextCorr)
     {
@@ -58,8 +62,7 @@ void UTTDDiagnostics::TrackPose(float Dt)
         if (Err < 500)
             JumpTimes.Add(N);
         Row(TEXT("discontinuity"), Err >= 500 ? TEXT("large_jump") : TEXT("proxy"),
-            FString::Printf(TEXT("%.1f,%.3f,%.2f,%.2f,0,0,0,0,0,0,0,0"), Err, Dt, float(N - StartTime),
-                            float(JumpTimes.Num())));
+            {Err, Dt, N - StartTime, double(JumpTimes.Num()), 0, 0, 0, 0, 0, 0, 0, 0});
     }
     PrevVel = Vel;
     PrevPos = P;

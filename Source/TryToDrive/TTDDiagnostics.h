@@ -4,8 +4,8 @@
 #include "Tickable.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "TTDDiagnosticValues.h"
 #include "TTDDiagnostics.generated.h"
-
 UCLASS()
 class TRYTODRIVE_API UTTDDiagnostics : public UGameInstanceSubsystem, public FTickableGameObject
 {
@@ -25,6 +25,8 @@ class TRYTODRIVE_API UTTDDiagnostics : public UGameInstanceSubsystem, public FTi
     int32 Corrections = 0;
     double LastSample = 0;
     TWeakObjectPtr<AActor> Bike;
+    TWeakObjectPtr<class UChaosWheeledVehicleMovementComponent> BikeMovement;
+    UChaosWheeledVehicleMovementComponent *GetBikeMovement(AActor *Owner);
     TWeakObjectPtr<class ATTDProbe> Probe;
 
     UWorld *W() const
@@ -44,7 +46,7 @@ class TRYTODRIVE_API UTTDDiagnostics : public UGameInstanceSubsystem, public FTi
     virtual UWorld *GetTickableGameObjectWorld() const override;
 
     void Event(const FString &Kind, const FString &Detail = FString());
-    void Row(const FString &Kind, const FString &Key, const FString &Values);
+    void Row(FStringView Kind, FStringView Key, std::initializer_list<double> Values);
     void SampleNet(float Dt);
     void SampleBike(float Dt);
     void SampleObstacles();
@@ -81,7 +83,7 @@ class TRYTODRIVE_API UTTDDiagnostics : public UGameInstanceSubsystem, public FTi
     double NextCorr = 0;
     bool bHasPrev = false;
     TWeakObjectPtr<UWorld> PrevWorld;
-    FString LastState;
+    TOptional<TTDDiagnostic::FWorldSample> LastState;
     UFUNCTION() void OnBikeHitProbe(AActor *Self, AActor *Other, FVector Normal, const FHitResult &Hit);
     UFUNCTION() void OnBikeOverlapProbe(AActor *Self, AActor *Other);
     double LastBikeLookup = 0;
@@ -91,9 +93,7 @@ class TRYTODRIVE_API UTTDDiagnostics : public UGameInstanceSubsystem, public FTi
     TSharedPtr<class STextBlock> Panel;
     double PanelTime = 0;
     TWeakObjectPtr<UNetConnection> NetConnPrev;
-    uint32 NetPrevInTotal = 0, NetPrevOutTotal = 0, NetPrevInLost = 0, NetPrevOutLost = 0;
-    float NetPrevPing = -1.f, NetJitterAcc = 0.f;
-    int32 NetJitterSamples = 0;
+    TTDDiagnostic::FPacketSample PreviousPackets;
     double sLastReal = 0.0;
     double sLastRow = 0.0;
     double sAccumReal = 0.0;

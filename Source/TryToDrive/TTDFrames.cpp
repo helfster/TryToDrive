@@ -41,8 +41,7 @@ void UTTDDiagnostics::Frame(float Dt)
         const double span = realNow - sLastRow;
         Fps = static_cast<float>(sAccumFrames / (span > 0.0 ? span : 1.0));
         const float avgMs = static_cast<float>((sAccumReal / (sAccumFrames > 0.0 ? sAccumFrames : 1.0)) * 1000.0);
-        Row(TEXT("frame"), TEXT("timing"),
-            FString::Printf(TEXT("%.2f,%.2f,%.2f,%d,0,0,0,0,0,0,0,0"), Fps, avgMs, sMaxFrameMs, sHitchCount));
+        Row(TEXT("frame"), TEXT("timing"), {Fps, avgMs, sMaxFrameMs, double(sHitchCount), 0, 0, 0, 0, 0, 0, 0, 0});
 
         sMaxFrameMs = 0.0f;
         sHitchCount = 0;
@@ -84,7 +83,7 @@ void UTTDDiagnostics::StartPhysics()
         if (Now - PhysWindow >= 1.0)
         {
             const double Avg = PhysCount > 0 ? PhysSum / PhysCount : 0.0;
-            Row(TEXT("physics"), TEXT("window"), FString::Printf(TEXT("%.3f,%.3f,%d"), Avg, PhysMax, PhysCount));
+            Row(TEXT("physics"), TEXT("window"), {Avg, PhysMax, double(PhysCount)});
             PhysSum = 0.0;
             PhysMax = 0.0;
             PhysCount = 0;

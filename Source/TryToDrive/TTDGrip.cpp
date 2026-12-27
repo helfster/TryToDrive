@@ -1,6 +1,8 @@
 #include "TTDTeleportDebug.h"
 
 #if TT_ENABLE_PRACTICE
+#include "TTDChaosMode.h"
+#include "EngineUtils.h"
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Styling/CoreStyle.h"
@@ -270,13 +272,24 @@ TSharedRef<SWidget> UPracticeWorld::WithTuningPanel(TSharedRef<SWidget> Teleport
         ]
     ];
 
-    // Keep the 330-wide teleport list centered. Only the new panel scales in a narrow viewport.
+    TSharedPtr<SWidget> Effects;
+    for (TActorIterator<ATTDChaosManager> It(GetWorld()); It; ++It)
+    {
+        Effects = It->MakePracticePanel();
+        break;
+    }
+
+    // Keep teleport centered, scaling each side independently on narrow screens.
     return SNew(SOverlay)
         + SOverlay::Slot()[TeleportMenu]
         + SOverlay::Slot()
         [
             SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible)
-            + SHorizontalBox::Slot().FillWidth(1)[SNew(SSpacer)]
+            + SHorizontalBox::Slot().FillWidth(1)
+            [
+                SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+                .HAlign(HAlign_Right).VAlign(VAlign_Center)[Effects.IsValid() ? Effects.ToSharedRef() : SNullWidget::NullWidget]
+            ]
             + SHorizontalBox::Slot().AutoWidth()[SNew(SSpacer).Size(FVector2D(330 + 2 * 16, 1))]
             + SHorizontalBox::Slot().FillWidth(1)
             [

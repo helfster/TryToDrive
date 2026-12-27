@@ -29,14 +29,21 @@ void UTTDDiagnostics::BindBike()
     }
 }
 
+UChaosWheeledVehicleMovementComponent *UTTDDiagnostics::GetBikeMovement(AActor *Owner)
+{
+    auto *Cached = BikeMovement.Get();
+    if (Cached && Cached->GetOwner() == Owner)
+        return Cached;
+    auto *Found = Owner->FindComponentByClass<UChaosWheeledVehicleMovementComponent>();
+    BikeMovement = Found;
+    return Found;
+}
+
 void UTTDDiagnostics::SampleBike(float Dt)
 {
+    // Tick owns the sampling interval shared by the bike, network and obstacles.
     if (!bEnabled || !Bike.IsValid())
         return;
-    const double T = Now();
-    if (T - LastSample < 0.2)
-        return;
-    LastSample = T;
     APawn *P = Cast<APawn>(Bike.Get());
     if (!P)
         return;
@@ -44,7 +51,7 @@ void UTTDDiagnostics::SampleBike(float Dt)
     const FRotator Rot = P->GetActorRotation();
     float Speed = P->GetVelocity().Size();
     float Throttle = 0.f, Susp0 = -1.f, Susp1 = -1.f, Cont0 = -1.f, Cont1 = -1.f;
-    if (UChaosWheeledVehicleMovementComponent *M = P->FindComponentByClass<UChaosWheeledVehicleMovementComponent>())
+    if (auto *M = GetBikeMovement(P))
     {
         Throttle = M->GetThrottleInput();
         if (M->GetNumWheels() >= 2)
@@ -58,8 +65,7 @@ void UTTDDiagnostics::SampleBike(float Dt)
         }
     }
     Row(TEXT("bike"), TEXT("pose"),
-        FString::Printf(TEXT("%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f"), Loc.X, Loc.Y, Loc.Z,
-                        Rot.Pitch, Rot.Yaw, Rot.Roll, Speed, Cont0, Susp0, Cont1, Susp1, Throttle));
+        {Loc.X, Loc.Y, Loc.Z, Rot.Pitch, Rot.Yaw, Rot.Roll, Speed, Cont0, Susp0, Cont1, Susp1, Throttle});
 }
 
 void UTTDDiagnostics::OnBikeHitProbe(AActor *Self, AActor *Other, FVector Normal, const FHitResult &Hit)
@@ -69,9 +75,7 @@ void UTTDDiagnostics::OnBikeHitProbe(AActor *Self, AActor *Other, FVector Normal
         return;
     LastHitLog = T;
     const FString Cls = Other ? Other->GetClass()->GetName() : FString(TEXT("None"));
-    Row(TEXT("bike"), TEXT("hit"),
-        FString::Printf(TEXT("%.2f,%.2f,%.2f,%.2f"), Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z,
-                        Normal.Size()));
+    Row(TEXT("bike"), TEXT("hit"), {Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z, Normal.Size()});
     Event(TEXT("hit"), Cls);
 }
 

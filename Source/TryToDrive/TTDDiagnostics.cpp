@@ -79,7 +79,8 @@ void UTTDDiagnostics::Tick(float Dt)
         ObserveWorld();
     Frame(Dt);
     TickInput();
-    CaptureInput();
+    if (CsvUsed < TTDDiagnostic::CsvLimit)
+        CaptureInput();
     TrackPose(Dt);
     double T = Now();
     if (T - LastSample >= 0.2)
@@ -89,8 +90,11 @@ void UTTDDiagnostics::Tick(float Dt)
         BindBike();
         HandleProbe();
         SampleNet(Dt);
-        SampleBike(Dt);
-        SampleObstacles();
+        if (CsvUsed < TTDDiagnostic::CsvLimit)
+        {
+            SampleBike(Dt);
+            SampleObstacles();
+        }
         LastSample = T;
     }
     if (T - LastFlush >= 1.0)

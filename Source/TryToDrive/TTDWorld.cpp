@@ -10,6 +10,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "UObject/UnrealType.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "GameFramework/GameModeBase.h"
 #include "InputMappingContext.h"
@@ -48,6 +49,8 @@ void UTTDDiagnostics::ObserveWorld()
         PrevWorld = World;
 
         Bike = nullptr;
+        BikeMovement.Reset();
+        NetConnPrev.Reset();
         bArmThrottle = PrevW = bHasPrev = false;
         PrevTh = PrevBr = -99.f;
         JumpTimes.Reset();
@@ -64,7 +67,7 @@ void UTTDDiagnostics::ObserveWorld()
 
         if (Map == TEXT("mainMenu"))
         {
-            if (!LastState.IsEmpty())
+            if (LastState.IsSet())
                 Event(TEXT("return_menu"));
             LastState.Reset();
             return;
@@ -105,45 +108,45 @@ void UTTDDiagnostics::ObserveWorld()
     }
 
     // Local controller class
-    FString ControllerClass = TEXT("None");
-    FString HudClass = TEXT("None");
-    FString PawnClass = TEXT("None");
-    bool bImcApplied = false;
+    TTDDiagnostic::FWorldSample State;
+    State.Players = PlayerCount;
+    State.Ready = ReadyCount;
+    State.Countdown = CountDown;
 
     if (APlayerController *LocalPC = World->GetFirstPlayerController())
     {
-        ControllerClass = LocalPC->GetClass()->GetName();
+        State.Controller = LocalPC->GetClass()->GetFName();
 
         if (const AHUD *Hud = LocalPC->GetHUD())
         {
-            HudClass = Hud->GetClass()->GetName();
+            State.Hud = Hud->GetClass()->GetFName();
         }
 
         if (const APawn *Pawn = LocalPC->GetPawn())
         {
-            PawnClass = Pawn->GetClass()->GetName();
+            State.Pawn = Pawn->GetClass()->GetFName();
         }
 
         if (ULocalPlayer *LP = LocalPC->GetLocalPlayer())
         {
             if (const UEnhancedInputLocalPlayerSubsystem *Sub = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
             {
-                if (const UInputMappingContext *IMC = FindObject<UInputMappingContext>(
-                        nullptr, TEXT("/Game/content0/scripts/input/imc_base.imc_base")))
+                static const TSoftObjectPtr<UInputMappingContext> BaseContext(
+                    FSoftObjectPath(TEXT("/Game/content0/scripts/input/imc_base.imc_base")));
+                if (const UInputMappingContext *IMC = BaseContext.Get())
                 {
-                    bImcApplied = Sub->HasMappingContext(IMC);
+                    State.bMappingApplied = Sub->HasMappingContext(IMC);
                 }
             }
         }
     }
 
-    const FString State =
-        FString::Printf(TEXT("Players=%d Ready=%d CountDown=%d PC=%s HUD=%s Pawn=%s IMC=%s"), PlayerCount, ReadyCount,
-                        CountDown, *ControllerClass, *HudClass, *PawnClass, bImcApplied ? TEXT("true") : TEXT("false"));
-
-    if (State != LastState)
+    if (!LastState.IsSet() || !(State == LastState.GetValue()))
     {
         LastState = State;
-        Event(TEXT("state"), State);
+        Event(TEXT("state"), FString::Printf(
+            TEXT("Players=%d Ready=%d CountDown=%d PC=%s HUD=%s Pawn=%s IMC=%s"), PlayerCount, ReadyCount,
+            CountDown, *State.Controller.ToString(), *State.Hud.ToString(), *State.Pawn.ToString(),
+            State.bMappingApplied ? TEXT("true") : TEXT("false")));
     }
 }

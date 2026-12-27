@@ -8,8 +8,8 @@ public class TryToDrive : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-        // Explicit opt-in for private Shipping tests only.
-        const bool testShipping = false;
+        // Temporarily allow F10 in Shipping. Set this to false to disable it there.
+        const bool testShipping = true;
         PrivateDefinitions.Add("TT_ENABLE_PRACTICE=" +
             ((Target.Configuration != UnrealTargetConfiguration.Shipping || testShipping) ? "1" : "0"));
 	
@@ -17,7 +17,7 @@ public class TryToDrive : ModuleRules
 
 
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "OnlineSubsystem", "OnlineSubsystemUtils", "Json", "EnhancedInput", "Slate", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "OnlineSubsystem", "OnlineSubsystemUtils", "Json", "EnhancedInput", "Slate", "SlateCore", "UMG", "GameplayTags", "DeveloperSettings" });
 
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemSteam");
 

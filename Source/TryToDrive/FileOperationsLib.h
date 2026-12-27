@@ -13,8 +13,12 @@ UCLASS()
 class TRYTODRIVE_API UFileOperationsLib : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
-	
-	public:
+
+public:
+	/** Only editor executables use local progress without Steam Cloud. */
+	UFUNCTION(BlueprintPure, Category = "File Utilities")
+	static bool IsLocalEditorSession() { return WITH_EDITOR != 0; }
+
 	UFUNCTION(BlueprintCallable, Category = "File Utilities", meta = (DisplayName = "Read File to Byte Array"))
 	static bool ReadFileToByteArray(const FString& FilePath, TArray<uint8>& OutByteArray);
 

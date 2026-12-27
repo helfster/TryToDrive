@@ -11,6 +11,6 @@ public class TryToDriveEditorTarget : TargetRules
 		DefaultBuildSettings = BuildSettingsVersion.V8;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
 
-		ExtraModuleNames.AddRange( new string[] { "TryToDrive" } );
+		ExtraModuleNames.AddRange( new string[] { "TryToDrive", "TTDLocalEditor" } );
 	}
 }

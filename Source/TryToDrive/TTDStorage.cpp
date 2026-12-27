@@ -6,28 +6,12 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 
-static bool TTDAppend(FString &Buffer, int32 &Used, const FString &Line, int32 Cap)
-{
-    FTCHARToUTF8 Utf8(*Line);
-    const int32 Bytes = Utf8.Length();
-    if (Bytes <= 0)
-        return true;
-    if (Used + Bytes > Cap)
-        return false;
-    Buffer += Line;
-    Used += Bytes;
-    return true;
-}
-static FString TTDNum(double V)
-{
-    return FString::Printf(TEXT("%.4f"), FMath::IsFinite(V) ? V : 0.0);
-}
+#include "GameFramework/GameStateBase.h"
+
 static FString TTDEsc(const FString &S)
 {
-    FString R = S;
-    return R.ReplaceCharWithEscapedChar();
+    return S.ReplaceCharWithEscapedChar();
 }
-#include "GameFramework/GameStateBase.h"
 static double TTDServerTime(UWorld *W)
 {
     if (!W)
@@ -127,7 +111,7 @@ void UTTDDiagnostics::Event(const FString &Kind, const FString &Detail)
 {
     if (!bEnabled)
         return;
-    if (JsonUsed >= 2097152)
+    if (JsonUsed >= TTDDiagnostic::JsonLimit)
         return;
     const FDateTime NowUtc = FDateTime::UtcNow();
     const int64 Ms = int64((Now() - StartTime) * 1000.0);
@@ -136,31 +120,25 @@ void UTTDDiagnostics::Event(const FString &Kind, const FString &Detail)
                                            "\"map\":\"%s\",\"match\":\"%s\",\"kind\":\"%s\",\"detail\":\"%s\"}\n"),
                                       (long long)NowUtc.ToUnixTimestamp(), (long long)Ms, Server, *TTDEsc(Role),
                                       *TTDEsc(Map), *TTDEsc(Match), *TTDEsc(Kind), *TTDEsc(Detail));
-    TTDAppend(JsonBuffer, JsonUsed, L, 2097152);
+    TTDDiagnostic::AppendLine(JsonBuffer, JsonUsed, L, TTDDiagnostic::JsonLimit);
 }
 
-void UTTDDiagnostics::Row(const FString &Kind, const FString &Key, const FString &Values)
+void UTTDDiagnostics::Row(FStringView Kind, FStringView Key, std::initializer_list<double> Values)
 {
-    if (!bEnabled)
+    if (!bEnabled || CsvUsed >= TTDDiagnostic::CsvLimit)
         return;
-    if (CsvUsed >= 10485760)
-        return;
-    const FDateTime NowUtc = FDateTime::UtcNow();
+
     const int64 Ms = int64((Now() - StartTime) * 1000.0);
-    const double Server = TTDServerTime(W());
-    TArray<FString> Cols;
-    Values.ParseIntoArray(Cols, TEXT(","), true);
-    FString Line = FString::Printf(TEXT("%lld,%lld,%.4f,\"%s\",\"%s\",\"%s\",\"%s\",\"%s\""),
-                                   (long long)NowUtc.ToUnixTimestamp(), (long long)Ms, Server, *TTDEsc(Role),
-                                   *TTDEsc(Map), *TTDEsc(Match), *TTDEsc(Kind), *TTDEsc(Key));
-    for (int32 i = 0; i < 12; ++i)
-    {
-        Line += TEXT(",");
-        if (i < Cols.Num() && !Cols[i].IsEmpty())
-            Line += TTDNum(FCString::Atof(*Cols[i]));
-    }
-    Line += TEXT("\n");
-    TTDAppend(CsvBuffer, CsvUsed, Line, 10485760);
+    TStringBuilder<512> Line;
+    Line.Appendf(TEXT("%lld,%lld,%.4f"), (long long)FDateTime::UtcNow().ToUnixTimestamp(),
+                 (long long)Ms, TTDServerTime(W()));
+    TTDDiagnostic::AppendField(Line, Role);
+    TTDDiagnostic::AppendField(Line, Map);
+    TTDDiagnostic::AppendField(Line, Match);
+    TTDDiagnostic::AppendField(Line, Kind);
+    TTDDiagnostic::AppendField(Line, Key);
+    TTDDiagnostic::AppendMeasurements(Line, Values);
+    TTDDiagnostic::AppendLine(CsvBuffer, CsvUsed, Line.ToView(), TTDDiagnostic::CsvLimit);
 }
 
 void UTTDDiagnostics::FlushFiles()

@@ -3,6 +3,8 @@
 #include "GameFramework/Actor.h"
 #include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
+#include "UObject/SoftObjectPtr.h"
+#include <algorithm>
 
 void UTTDDiagnostics::RefreshObstacles()
 {
@@ -16,16 +18,17 @@ void UTTDDiagnostics::RefreshObstacles()
     const FVector BikeLoc = Bike->GetActorLocation();
     constexpr float MaxDistSq = 15000.f * 15000.f;
 
-    static const TCHAR *const ClassPaths[3] = {TEXT("/Game/content0/scripts/level/level_spinner.level_spinner_C"),
-                                               TEXT("/Game/content0/scripts/level/level_trampoline.level_trampoline_C"),
-                                               TEXT("/Game/content0/scripts/level/canon/canon_shell.canon_shell_C")};
+    static const TSoftClassPtr<AActor> Classes[] = {
+        TSoftClassPtr<AActor>(FSoftObjectPath(TEXT("/Game/content0/scripts/level/level_spinner.level_spinner_C"))),
+        TSoftClassPtr<AActor>(FSoftObjectPath(TEXT("/Game/content0/scripts/level/level_trampoline.level_trampoline_C"))),
+        TSoftClassPtr<AActor>(FSoftObjectPath(TEXT("/Game/content0/scripts/level/canon/canon_shell.canon_shell_C")))};
 
-    TArray<TPair<float, TWeakObjectPtr<AActor>>> Candidates;
-    Candidates.Reserve(64);
+    using FCandidate = TPair<float, TWeakObjectPtr<AActor>>;
+    TArray<FCandidate, TInlineAllocator<64>> Candidates;
 
-    for (const TCHAR *Path : ClassPaths)
+    for (const auto &ObstacleClass : Classes)
     {
-        UClass *Cls = FindObject<UClass>(nullptr, Path);
+        UClass *Cls = ObstacleClass.Get();
         if (!Cls)
             continue;
 
@@ -41,12 +44,14 @@ void UTTDDiagnostics::RefreshObstacles()
         }
     }
 
-    Candidates.Sort([](const TPair<float, TWeakObjectPtr<AActor>> &A, const TPair<float, TWeakObjectPtr<AActor>> &B) {
-        return A.Key < B.Key;
-    });
-
     Nearby.Reset();
     const int32 MaxNearby = FMath::Min(12, Candidates.Num());
+    if (MaxNearby == 0)
+        return;
+    // The rest of the array is never read. Keep just the nearest prefix ordered.
+    FCandidate *First = Candidates.GetData();
+    std::partial_sort(First, First + MaxNearby, First + Candidates.Num(),
+                      [](const FCandidate &A, const FCandidate &B) { return A.Key < B.Key; });
     Nearby.Reserve(MaxNearby);
     for (int32 i = 0; i < MaxNearby; ++i)
         Nearby.Add(Candidates[i].Value);
@@ -79,8 +84,8 @@ void UTTDDiagnostics::SampleObstacles()
         Key.ReplaceInline(TEXT(" "), TEXT("_"));
         Key.ReplaceInline(TEXT("."), TEXT("_"));
         FRotator R = A->GetActorRotation();
-        TArray<USceneComponent *> Comps;
-        A->GetComponents<USceneComponent>(Comps);
+        TInlineComponentArray<USceneComponent *> Comps;
+        A->GetComponents(Comps);
         for (USceneComponent *C : Comps)
         {
             if (!C)
@@ -94,14 +99,12 @@ void UTTDDiagnostics::SampleObstacles()
         }
         const FVector V = A->GetVelocity();
         const FVector L = A->GetActorLocation();
-        const FString Values = FString::Printf(TEXT("%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f"), L.X, L.Y, L.Z,
-                                               R.Pitch, R.Yaw, R.Roll, V.X, V.Y, V.Z);
-        Row(TEXT("Obstacle"), Key, Values);
+        Row(TEXT("Obstacle"), Key, {L.X, L.Y, L.Z, R.Pitch, R.Yaw, R.Roll, V.X, V.Y, V.Z});
         if (Key.Contains(TEXT("level_trampoline")))
         {
             const bool bOverlapBike = Bike.IsValid() && A->IsOverlappingActor(Bike.Get());
             const float VelZ = Bike->GetVelocity().Z;
-            Row(TEXT("trampoline"), Key, FString::Printf(TEXT("%d,%.2f"), bOverlapBike ? 1 : 0, VelZ));
+            Row(TEXT("trampoline"), Key, {bOverlapBike ? 1.0 : 0.0, VelZ});
         }
     }
 }

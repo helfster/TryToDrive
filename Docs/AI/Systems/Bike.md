@@ -5,9 +5,27 @@
 [Создание и владение](../Architecture.md). В player_bike (ChaosVehicles.WheeledVehiclePawn) видны поля restart_system, stat_recorder, trick_handler, control_helper и smooth_sync. Для механики колёс смотри base/wheels/wheel_front, wheel_rear и bike_torque_curve. В IBike объявлены Jump, Air Steering, Air Flip и Get Base Velocity.
 
 - У controller_base в imc_base → Throttle Control есть три входа ia_throttle, ia_throttle_FRA и ia_throttle_Gamepad. Сверяй Control Check, Index Check, три варианта Do Throttle Logic и соответствующие Zeroing Throttle. В player_bike → Movement события RPC_Throttle и RPC_Brake через условие вызывают SetThrottleInput и SetBrakeInput. [Флаги сетевых событий](Network.md).
-- В Jump Control обычный ia_jump и подготовка ia_prep_coop_jump идут разными путями. Для одиночного прыжка начни с Do Jump Logic → SoloJump_Client → SoloJump_Server → SoloJump. В player_bike смотри Proc Jump и варианты Proceed Rear Jump_2, Proceed Front Jump_2, Proceed Coop Jump_2. У переднего и заднего импульс прикладывается в точке, у совместного используется AddImpulse. Отдельно существует JUMP - LEGACY.
+- В Throttle Control и Steering Control события геймпада Triggered, Canceled и Completed проходят по условию `Is ShareScreen OR bIsController`. В локальной паре у обоих игроков общий индикатор устройства, по нему нельзя отбрасывать команду второго игрока или отпускание. Роль по-прежнему проверяется в Index Check. Для диагностики сравни GetSteeringInput и GetThrottleInput у компонента движения до и после обмена.
+- В Jump Control передний игрок прыгает по нажатию `ia_jump_frontOnly`. Для заднего в паре у `ia_prep_coop_jump` (Hold, 0,3 с) выход Canceled означает короткое нажатие, Triggered готовит совместный прыжок, Completed снимает подготовку. Проверка `ia_jump.ElapsedSeconds` на отпускании включала лишний кадр. Пример пропуска до правки — 14 кадров при 48 кадрах/с. Отдельное управление задним колесом в одиночке идёт через `ia_jump_rearOnly_single`. Дальше смотри Do Jump Logic → SoloJump_Client → SoloJump_Server → SoloJump и у player_bike граф Proc Jump.
+- После обмена ролями в Do Jump Logic передавай в SoloJump_Client индекс по DSCurrentFront (0 для переднего, 1 для заднего). Исходный _index после обмена отправлял задний прыжок вместо совместного. В Proc Jump только ветка 0 проверяет Control.Jump.CoopPrepared. На Winter A в паре PIE 26.12.2026 подтверждены подготовка и Coop Jump - Proceed на сервере.
 - В Tick байка есть Fix Falling Speed, Air Auto Correct, Alt Wind Speed и Wheel Surface Sound. Для вращения в воздухе проверь AirSteering и AirFlip с AddTorqueInDegrees. При сетевом расхождении сопоставь NetworkLagFix и фактическую роль.
 - В statRecorder на BeginPlay запрашивается статистика. В Tick разнесены Distance Record, Total Time Record и Checkpoint Time Record. У trickHandler в EventGraph виден BeginPlay с приведением к player_bike. Наличие компонента само по себе не подтверждает начисление за трюк.
+
+## Эффекты и звуки заезда
+
+За локальные частицы и звук отвечает [TTDRideFX](../../../Source/TryToDrive/TTDRideFX.cpp). При совпадении событий за кадр выбирается один акцент. Сигнал передаёт сервер через `HybridBikeMovementComponent.RideCue`. Шорох шин, скорость и близкие снаряды определяются на месте. Звук относится к `sound_effects` и уступает активному звуку Chaos. Следы шин обрабатываются отдельно.
+
+- В `player_bike` события `OnCoopJumpPrepare` и `OnCoopJump` — диспетчеры Blueprint. Подписку смотри в `HookJump`. Не добавляй логику в графы сигнатур. Посадка определяется по переходу из полёта на любую опору, едино для обеих шин. В двух графах Wheel Landing Handler не дублируй звук.
+- Обе ветки `level_trampoline` и серверная ветка `gameFinisher` передают `RideSignal`. Для новой точки сверяются пересечение триггера и принятый ключ в restartSystem. Подтверждение смены ролей берётся из SwapEpoch.
+- Тест приоритетов — `TTD.RideFX.Mix`. В локальном редакторе `-TTDRideFXTest` журналирует события. Отдельно `-TTDRideFXShow` вызывает последовательность эффектов, а `-TTDRideFXLive` вызывает Launch Player и задаёт повторный подъём велосипеда. Используй эти режимы только в тестовом заезде. Проверь сами кадры с HUD, счётчик видимых компонентов не учитывает заслоняющие объекты и экран загрузки.
+
+## Следы шин
+
+В [TTDTireTracks.cpp](../../../Source/TryToDrive/TTDTireTracks.cpp) каждый игровой мир с рендером строит отпечатки по контакту двух колёс `HybridBikeMovementComponent`. W и S дают одинаковую базовую плотность, пробуксовка и боковой снос её увеличивают. Если у сетевой копии нет результата подвески, проверяется поверхность под костью колеса. При потере контакта, резком перепаде или телепорте сегмент прерывается. При рестарте очищаются и старые отпечатки. Подвижная опора получает свои экземпляры в её системе координат.
+
+Материал `/Game/content0/materials/TireTracks/M_TTD_Tread` принимает время рождения, плотность, фазу рисунка, число повторов и мягкость в данных экземпляра. На третьей секунде начинается затухание, к шестой след исчезает. При изменении времени менять и `TTDTread::Lifetime`. Пределы составляют 480 сегментов на неподвижных поверхностях и по 96 на пяти подвижных. Проходимость и трение от выбранного профиля следа не зависят.
+
+Проверять через `TTD.Tires.Contact` и [игровой тест](../../../Source/TryToDrive/Tests/TTDTireTracksTest.inl) на нужной карте в редакторе с `-game -NoSteam`, OSS Null, рендером и `-TTDTracksTest`. `-TTDTracksRamp` добавляет временную наклонную платформу. Кадры лежат в `Saved/Tread-<PID>-*.png`. Вариант `-TTDTracksLog` только собирает статистику, совместим с `-TTDProfile` на Chaos.
 
 ## Сцепление колёс и F10
 
