@@ -16,7 +16,7 @@ FLinearColor C(float R,float G,float B,float A=1.f) { return FLinearColor(R,G,B,
 const FLinearColor Navy = C(.024f,.046f,.10f);
 const FLinearColor Coral = C(.96f,.115f,.035f);
 const FLinearColor Aqua = C(.10f,3.8f,2.1f);
-const FLinearColor Gold = C(1.f,.48f,.055f);
+const FLinearColor ChaosVisualGold = C(1.f,.48f,.055f);
 const FLinearColor Snow = C(.98f,.95f,.84f);
 const FLinearColor GlassBlue = C(.23f,.84f,1.3f,.145f);
 
@@ -187,7 +187,7 @@ struct FTTDEventDisplay
             Rod({18,26.*I,-36},{99,11.*I,6},4.,Navy);
         }
         Box({0,0,-36},{66,157,8},Navy);
-        Box({0,0,-33},{65,156,3},Gold);
+        Box({0,0,-33},{65,156,3},ChaosVisualGold);
         Box({0,0,-29},{59,148,5},C(.72f,.42f,.17f));
         for (int32 I : {-1,1})
         {
@@ -197,7 +197,7 @@ struct FTTDEventDisplay
             for (int32 J : {-1,1})
             {
                 Box({29.*J,74.*I,1},{5,5,69},Navy);
-                Box({30.*J,74.*I,34},{8,10,9},Gold);
+                Box({30.*J,74.*I,34},{8,10,9},ChaosVisualGold);
             }
         }
         Part(EPart::Block,ESkin::Glass,{0,0,1},{61,150,67},C(.07f,.42f,.6f,.054f));
@@ -240,16 +240,16 @@ struct FTTDEventDisplay
         };
         Fish({0,0,0},{31,17,21},Coral);
         Fish({4,0,1},{10,18,21},Snow);
-        Fish({9,0,1},{15,16,19},Gold);
+        Fish({9,0,1},{15,16,19},ChaosVisualGold);
         Fish({-8,0,1},{4,15,17},Snow);
-        Fish({-3,0,10},{12,4,8},Gold,25);
+        Fish({-3,0,10},{12,4,8},ChaosVisualGold,25);
         Fish({16,0,0},{3,6,3},Coral);
         for (int32 I : {-1,1})
         {
             Fish({9,7.*I,3},{8,4,9},Snow);
             Fish({10,9.*I,3},{5,3,6},Navy);
             Fish({11,10.4*I,4.4},FVector(1.7),Snow);
-            Fish({-4,9.*I,-3},{10,4,7},Gold,30.+18.*FMath::Sin(T*8.));
+            Fish({-4,9.*I,-3},{10,4,7},ChaosVisualGold,30.+18.*FMath::Sin(T*8.));
             Fish({-18,2.5*FMath::Sin(Swim*6.),5.*I},{16,5,9},Coral,-28.*I);
         }
     }

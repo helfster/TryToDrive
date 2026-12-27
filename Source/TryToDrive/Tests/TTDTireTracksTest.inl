@@ -179,8 +179,8 @@ bool FTTDTreadTest::RunTest(const FString&)
     TestFalse(TEXT("ledge"),Continuous(28,.5f,.05f));
     TestFalse(TEXT("lost contact"),Continuous(10,1,.32f));
     TestTrue(TEXT("ice lighter than packed snow"),Surface(TEXT("pm_ice")).Opacity < Surface(TEXT("snow")).Opacity);
-    TestTrue(TEXT("slip strength"),Ink(.2f,370,0) > Ink(.2f,0,0));
-    TestTrue(TEXT("lateral skid"),Ink(.2f,0,370) > Ink(.2f,0,0));
+    TestTrue(TEXT("slip strength"),TTDTread::Ink(.2f,370,0) > TTDTread::Ink(.2f,0,0));
+    TestTrue(TEXT("lateral skid"),TTDTread::Ink(.2f,0,370) > TTDTread::Ink(.2f,0,0));
     TestNotNull(TEXT("track material"),LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/content0/materials/TireTracks/M_TTD_Tread.M_TTD_Tread")));
     return true;
 }
