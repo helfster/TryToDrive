@@ -1,5 +1,7 @@
 # Байк и управление
 
+Для новых моделей см. [пути к ассетам и порядок подключения модификаторов](BikeVariants.md), [размеры тандема, посадку обоих персонажей и риг](BikeRig.md).
+
 ## От контроллера до физики
 
 [Создание и владение](../Architecture.md). В player_bike (ChaosVehicles.WheeledVehiclePawn) видны поля restart_system, stat_recorder, trick_handler, control_helper и smooth_sync. Для механики колёс смотри base/wheels/wheel_front, wheel_rear и bike_torque_curve. В IBike объявлены Jump, Air Steering, Air Flip и Get Base Velocity.

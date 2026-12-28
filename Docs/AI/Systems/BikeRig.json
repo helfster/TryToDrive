@@ -1,0 +1,65 @@
+{
+  "engine": "5.9",
+  "units": "cm, degrees, roll/pitch/yaw",
+  "pose": "reference, component space unless local",
+  "pawn": "/Game/content0/scripts/base/player/player_bike.player_bike",
+  "mesh": "/Game/content0/workspots/bike_dev/bike.bike",
+  "skeleton": "/Game/content0/workspots/bike_dev/meshes/bike_skel.bike_skel",
+  "animation": "/Game/content0/scripts/animations/bikeScaled_animBP.bikeScaled_animBP_C",
+  "physics_asset": "/Game/content0/workspots/bike_dev/bike_PhysicsAsset.bike_PhysicsAsset",
+  "physics_override": "/Game/content0/workspots/bike_dev/meshes/bike_phys_virtual.bike_phys_virtual",
+  "physics_shapes_local": {"Rear_wheel_physic_cube":"(SphereElems=((Center=(X=0.000000,Y=0.000000,Z=-0.000000),Radius=28.833620,Name=\"Rear_wheel_physic_cube_sphere\")),BoxElems=,SphylElems=,ConvexElems=,TaperedCapsuleElems=,LevelSetElems=,SkinnedLevelSetElems=,MLLevelSetElems=,SkinnedTriangleMeshElems=)","Front_wheel_physic_cube":"(SphereElems=((Center=(X=0.000000,Y=0.000000,Z=-0.000000),Radius=28.843195,Name=\"Front_wheel_physic_cube_sphere\")),BoxElems=,SphylElems=,ConvexElems=,TaperedCapsuleElems=,LevelSetElems=,SkinnedLevelSetElems=,MLLevelSetElems=,SkinnedTriangleMeshElems=)","main":"(SphereElems=,BoxElems=((Center=(X=0.000002,Y=0.000000,Z=28.006590),X=220.472687,Y=4.000000,Z=64.781845,Name=\"main_box\")),SphylElems=,ConvexElems=,TaperedCapsuleElems=,LevelSetElems=,SkinnedLevelSetElems=,MLLevelSetElems=,SkinnedTriangleMeshElems=)"},
+  "vehicle_mass_kg": 40,
+  "com_nudge": [0,0,-35],
+  "lod_count": 1,
+  "render_vertices": 19794,
+  "triangles": 22017,
+  "bounds_xyz": [[-111.169,109.6056],[-24.7696,24.7698],[-28.2936,58.0227]],
+  "slots": [
+    {"index":0,"name":"metal","asset":"/Game/content0/workspots/bike_dev/metal.metal","triangles":8320},
+    {"index":1,"name":"kraska","asset":"/Game/content0/workspots/bike_dev/kraska.kraska","triangles":8238},
+    {"index":2,"name":"stopak","asset":"/Game/content0/workspots/bike_dev/stopak.stopak","triangles":60},
+    {"index":3,"name":"rezina_2","asset":"/Game/content0/workspots/bike_dev/rezina_2.rezina_2","triangles":2390},
+    {"index":4,"name":"rezina","asset":"/Game/content0/workspots/bike_dev/rezina.rezina","triangles":2029},
+    {"index":5,"name":"svet","asset":"/Game/content0/workspots/bike_dev/svet.svet","triangles":32},
+    {"index":6,"name":"plastik","asset":"/Game/content0/workspots/bike_dev/plastik.plastik","triangles":948}
+  ],
+  "bones": {
+    "RootNode": {"parent":"None","local":{"xyz":[0,0,0],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[0,0,0],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":0,"bounds_xyz":null},
+    "main": {"parent":"RootNode","local":{"xyz":[-0.0165,0,0.2855],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-0.0165,0,0.2855],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":9771,"bounds_xyz":[[-111.169,64.54],[-24.7696,24.7698],[-13.2106,58.003]]},
+    "rear_wheel": {"parent":"main","local":{"xyz":[-81.1036,0,-0.0164],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-81.1201,0,0.2691],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":2882,"bounds_xyz":[[-109.6162,-52.6239],[-7.5602,7.7784],[-28.2936,28.8318]]},
+    "steering_wheel": {"parent":"main","local":{"xyz":[63.0932,0.0001,29.0653],"rpy":[0,20,0],"scale":[1,1,1]},"component":{"xyz":[63.0767,0.0001,29.3509],"rpy":[0,20,0],"scale":[1,1,1]},"render_vertices":2374,"bounds_xyz":[[43.4911,82.7091],[-24.7696,24.7698],[-6.8451,58.0227]]},
+    "front_wheel": {"parent":"steering_wheel","local":{"xyz":[6.9889,-0.0001,-33.457],"rpy":[0,-20,0],"scale":[1,1,1]},"component":{"xyz":[81.0871,0,0.3019],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":2515,"bounds_xyz":[[52.5686,109.6056],[-6.7889,7.0416],[-28.2585,28.8623]]},
+    "Front_wheel_physic_cube": {"parent":"steering_wheel","local":{"xyz":[6.9889,-0.0001,-33.457],"rpy":[0,-20,0],"scale":[1,1,1]},"component":{"xyz":[81.0871,0,0.3019],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":24,"bounds_xyz":[[80.9871,81.1871],[-0.1,0.1],[0.2019,0.4019]]},
+    "circle_rear": {"parent":"main","local":{"xyz":[-37.3985,7.174,-5.6749],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-37.415,7.174,-5.3894],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":581,"bounds_xyz":[[-40.6936,-34.1358],[-7.2115,9.9231],[-23.0255,12.2329]]},
+    "pedal_left_rear": {"parent":"circle_rear","local":{"xyz":[0.0454,2.6621,-16.308],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-37.3696,9.836,-21.6974],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":256,"bounds_xyz":[[-40.8887,-33.8506],[9.836,18.868],[-23.1235,-20.2713]]},
+    "pedal_right_raer": {"parent":"circle_rear","local":{"xyz":[0.0493,-15.6226,16.1899],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-37.3656,-8.4486,10.8005],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":256,"bounds_xyz":[[-40.8847,-33.8466],[-17.4806,-8.4486],[9.3744,12.2266]]},
+    "Rear_wheel_physic_cube": {"parent":"main","local":{"xyz":[-81.1036,0,-0.0164],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-81.1201,0,0.2691],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":24,"bounds_xyz":[[-81.2201,-81.0201],[-0.1,0.1],[0.1691,0.3691]]},
+    "circle_front": {"parent":"main","local":{"xyz":[22.4558,7.174,-5.6749],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[22.4393,7.174,-5.3894],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":599,"bounds_xyz":[[19.1607,25.7185],[-8.4866,9.9231],[-23.0255,12.2329]]},
+    "pedal_left_front": {"parent":"circle_front","local":{"xyz":[0.0454,2.6621,-16.308],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[22.4847,9.836,-21.6974],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":256,"bounds_xyz":[[18.9656,26.0037],[9.836,18.868],[-23.1235,-20.2713]]},
+    "pedal_right_front": {"parent":"circle_front","local":{"xyz":[0.0493,-15.6226,16.1899],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[22.4887,-8.4486,10.8005],"rpy":[0,0,0],"scale":[1,1,1]},"render_vertices":256,"bounds_xyz":[[18.9696,26.0077],[-17.4806,-8.4486],[9.3744,12.2266]]}
+  },
+  "sockets": {
+    "socket_circle_front": {"parent":"main","local":{"xyz":[22.3965,7.174,-6.5366],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[22.38,7.174,-6.2511],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "socket_circle_rear": {"parent":"main","local":{"xyz":[-37.3985,7.174,-5.6749],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-37.415,7.174,-5.3894],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "pedal_right_rearSocket": {"parent":"pedal_left_rear","local":{"xyz":[-3,0,8],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-40.3696,9.836,-13.6974],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "pedal_left_rearSocket": {"parent":"pedal_right_raer","local":{"xyz":[-3,0,8],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-40.3656,-8.4486,18.8005],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "pedal_right_frontSocket": {"parent":"pedal_left_front","local":{"xyz":[-3,0,8],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[19.4847,9.836,-13.6974],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "pedal_left_frontSocket": {"parent":"pedal_right_front","local":{"xyz":[-3,0,8],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[19.4887,-8.4486,18.8005],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "front_seat": {"parent":"main","local":{"xyz":[0.5147,0,57.1191],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[0.4983,0,57.4046],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "rear_seat": {"parent":"main","local":{"xyz":[-58.9032,0,56.3852],"rpy":[0,0,0],"scale":[1,1,1]},"component":{"xyz":[-58.9197,0,56.6707],"rpy":[0,0,0],"scale":[1,1,1]}},
+    "arm_front_right": {"parent":"steering_wheel","local":{"xyz":[-6.9333,15.3018,30.276],"rpy":[179.9991,-20.0005,-29.9991],"scale":[1,1,1]},"component":{"xyz":[46.2066,15.3019,55.4297],"rpy":[170.1436,-2.4682,-28.0517],"scale":[1,1,1]}},
+    "arm_front_left": {"parent":"steering_wheel","local":{"xyz":[-6.5244,-16.1241,31.3165],"rpy":[-169.9995,-0.0005,-135.0003],"scale":[1,1,1]},"component":{"xyz":[46.2349,-16.124,56.5472],"rpy":[175.5678,-13.996,-133.2193],"scale":[1,1,1]}},
+    "arm_rear_left": {"parent":"main","local":{"xyz":[-24.7782,-16.4967,56.5082],"rpy":[-179.9997,-0.0002,-149.9997],"scale":[1,1,1]},"component":{"xyz":[-24.7946,-16.4967,56.7937],"rpy":[-179.9997,-0.0002,-149.9997],"scale":[1,1,1]}},
+    "arm_rear_right": {"parent":"main","local":{"xyz":[-27.2638,16.8224,58.091],"rpy":[-170.0016,-0.0011,-35],"scale":[1,1,1]},"component":{"xyz":[-27.2803,16.8224,58.3765],"rpy":[-170.0016,-0.0011,-35],"scale":[1,1,1]}}
+  },
+  "wheels": [
+    {"asset":"/Game/content0/scripts/base/wheels/wheel_front.wheel_front_C","hub":"Front_wheel_physic_cube","additional_offset":[0,0,0],"offset":[0,0,0],"collision_mesh":"/Game/content2/fbx/Bike/front_wheel.front_wheel","wheel_radius":29,"wheel_width":4,"wheel_mass":1,"sweep_shape":"SweepShape.SPHERECAST","sweep_type":"SweepType.SIMPLE_SWEEP","max_steer_angle":40,"affected_by_steering":true,"affected_by_engine":true,"affected_by_brake":true,"affected_by_handbrake":true,"suspension_max_raise":0.1,"suspension_max_drop":1},
+    {"asset":"/Game/content0/scripts/base/wheels/wheel_rear.wheel_rear_C","hub":"Rear_wheel_physic_cube","additional_offset":[0,0,0],"offset":[0,0,0],"collision_mesh":"/Engine/EngineMeshes/Sphere.Sphere","wheel_radius":29,"wheel_width":4,"wheel_mass":1,"sweep_shape":"SweepShape.SPHERECAST","sweep_type":"SweepType.SIMPLE_SWEEP","max_steer_angle":50,"affected_by_steering":false,"affected_by_engine":true,"affected_by_brake":true,"affected_by_handbrake":true,"suspension_max_raise":0.1,"suspension_max_drop":1}
+  ],
+  "riders": {
+    "stylized_man_front": {"mesh":"/Game/content0/workspots/bike_dev/meshes/stylized_man/stylized_man.stylized_man","skeleton":"/Game/content0/workspots/bike_dev/meshes/stylized_man/stylized_man_skel.stylized_man_skel","animation":"/Game/content0/scripts/animations/bike_char.bike_char_C","parent":"VehicleMesh","relative_xyz":[5.7045,0,-12.8661],"relative_rpy":[0,0,-90],"scale":[1,1,1]},
+    "stylized_man_rear": {"mesh":"/Game/content0/workspots/bike_dev/meshes/stylized_man/stylized_man.stylized_man","skeleton":"/Game/content0/workspots/bike_dev/meshes/stylized_man/stylized_man_skel.stylized_man_skel","animation":"/Game/content0/scripts/animations/bike_char.bike_char_C","parent":"VehicleMesh","relative_xyz":[-57.233,0,-0.3136],"relative_rpy":[0,0,-90],"scale":[1,1,1]}
+  },
+  "shape_defaults": {"FrontSize":1.55,"RearSize":1.45,"LongSize":1.36,"ShortSize":0.82,"OvalSize":0.11,"BallSize":1.18,"BallGrip":0.32}
+}
