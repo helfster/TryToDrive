@@ -116,14 +116,14 @@ static void Refine(UWorld *World, FHitResult &Hit, FVector Start, FVector End, F
 
 // Sample the lower arc of the rotating tire. Start/end are the hub sweep, not the ground.
 static void OvalTrace(UWorld* World, FHitResult& Hit, FVector Start, FVector End, FVector Right,
-                      float Base, float Oval, float Angle, const FCollisionQueryParams& Params,
+                      float Angle, const FCollisionQueryParams& Params,
                       const FCollisionResponseParams& Response)
 {
     constexpr float Tread = 2.f;
     const FVector Up = (Start - End).GetSafeNormal();
     const FVector Forward = FVector::CrossProduct(Right, Up).GetSafeNormal();
-    const float A = Base * (1.f + Oval) - Tread;
-    const float B = Base * (1.f - Oval) - Tread;
+    const float A = FTTDBikeShape::OvalX - Tread;
+    const float B = FTTDBikeShape::OvalZ - Tread;
     float S, C;
     FMath::SinCos(&S, &C, Angle);
     const FVector Major = Forward * C + Up * S;
@@ -154,6 +154,7 @@ static void OvalTrace(UWorld* World, FHitResult& Hit, FVector Start, FVector End
 struct FTTDBikeCommands
 {
     TQueue<FTTDBikeShape, EQueueMode::Spsc> Pending;
+    TAtomic<bool> bDoubleSpeed{false};
 };
 
 class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
@@ -186,10 +187,9 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
                     }
                 }
                 Shape = Next;
-                const FTTDBikeGeometry Layout(Shape, StockMount[0], StockMount[1], StockRadius[0], StockRadius[1]);
                 for (int32 I = 0; I < 2; ++I)
                 {
-                    Delta[I] = Layout.AxleDelta[I];
+                    Delta[I] = Shape.AxleDelta[I];
                     PVehicle->Suspension[I].SetLocalRestingPosition(StockMount[I] + Delta[I]);
                     PVehicle->Wheels[I].SetWheelRadius(Shape.Radius(I, StockRadius[I]));
                 }
@@ -204,6 +204,17 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
             }
         }
         UChaosWheeledVehicleSimulation::UpdateState(DeltaTime, Input, Handle);
+    }
+
+    virtual void ProcessMechanicalSimulation(float DeltaTime) override
+    {
+        if (!Commands->bDoubleSpeed.Load() || !PVehicle || PVehicle->Engine.IsEmpty())
+            return UChaosWheeledVehicleSimulation::ProcessMechanicalSimulation(DeltaTime);
+        // Per-vehicle configuration, scoped to this physics step. The normalized
+        // torque curve spans twice the wheel RPM without reducing launch torque.
+        auto& Limit = PVehicle->GetEngine().AccessSetup().MaxRPM;
+        TGuardValue<uint16> GearLimit(Limit, uint16(FMath::Min(65535, int32(Limit) * 2)));
+        UChaosWheeledVehicleSimulation::ProcessMechanicalSimulation(DeltaTime);
     }
 
     virtual void ApplySuspensionForces(float DeltaTime, TArray<FWheelTraceParams>& Params) override
@@ -240,11 +251,27 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
         UChaosWheeledVehicleSimulation::ApplyWheelFrictionForces(DeltaTime);
     }
 
-    virtual void PerformSuspensionTraces(const TArray<Chaos::FSuspensionTrace> &SuspensionTrace,
+    virtual void PerformSuspensionTraces(const TArray<Chaos::FSuspensionTrace> &InputTraces,
                                          FCollisionQueryParams &TraceParams,
                                          FCollisionResponseContainer &CollisionResponse,
                                          TArray<FWheelTraceParams> &WheelTraceParams) override
     {
+        // UE extends the end by a full radius even for a sphere sweep. A
+        // 74 cm wheel could still report grounded at the top of a 59 cm jump.
+        // Keep the stock contact tolerance and the solver's original start.
+        TArray<Chaos::FSuspensionTrace> Adjusted;
+        if (PVehicle && Shape.Code && InputTraces.Num()==2 && PVehicle->Wheels.Num()==2)
+        {
+            for (int32 I=0; I<2; ++I)
+            {
+                const float Extra=PVehicle->Wheels[I].GetEffectiveRadius()-StockRadius[I];
+                if (Extra<=0.f || WheelTraceParams[I].SweepShape!=ESweepShape::Spherecast) continue;
+                if (Adjusted.IsEmpty()) Adjusted=InputTraces;
+                auto& Sweep=Adjusted[I];
+                Sweep.End+=(Sweep.Start-Sweep.End).GetSafeNormal()*Extra;
+            }
+        }
+        const auto& SuspensionTrace=Adjusted.IsEmpty() ? InputTraces : Adjusted;
         UChaosWheeledVehicleSimulation::PerformSuspensionTraces(SuspensionTrace, TraceParams, CollisionResponse,
                                                                 WheelTraceParams);
         if (!World || !PVehicle || Shape.Code == 7 || (!CVarHybridWheels.GetValueOnAnyThread() && Shape.Code != 6))
@@ -263,8 +290,8 @@ class FHybridBikeSimulation final : public UChaosWheeledVehicleSimulation
             {
                 FCollisionQueryParams OvalParams = TraceParams;
                 OvalParams.bTraceComplex = WheelTraceParams[i].SweepType == ESweepType::ComplexSweep;
-                HybridBike::OvalTrace(World, Hit, Trace.Start + Up * Radius, Trace.End, Right, StockRadius[i],
-                    Shape.Scale, -PVehicle->Wheels[i].GetAngularPosition(), OvalParams, FCollisionResponseParams(CollisionResponse));
+                HybridBike::OvalTrace(World, Hit, Trace.Start + Up * Radius, Trace.End, Right,
+                    -PVehicle->Wheels[i].GetAngularPosition(), OvalParams, FCollisionResponseParams(CollisionResponse));
                 continue;
             }
             if (Hit.Normal.Z > 0.9999f || FMath::Abs(FVector::DotProduct(Hit.Normal, Right)) * Radius <= 2.f)
@@ -297,17 +324,17 @@ void UHybridBikeMovementComponent::SetChaosShape(const FTTDBikeShape& Next)
 
 void UHybridBikeMovementComponent::UpdateState(float DeltaTime)
 {
+    if (ShapeCommands) ShapeCommands->bDoubleSpeed.Store(ChaosDrive == EChaosDrive::Sensitive);
     if (USkeletalMeshComponent* Body = Cast<USkeletalMeshComponent>(UpdatedPrimitive))
         RiderCollision.Step(*this, *Body, Shape, DeltaTime);
 
 #if WITH_EDITOR && TT_ENABLE_PRACTICE
+    TOptional<TGuardValue<float>> TurnSample, GasSample, BrakeSample;
     if (DriveSample.IsSet())
     {
-        TGuardValue<float> Turn(RawSteeringInput, float(DriveSample->X));
-        TGuardValue<float> Gas(RawThrottleInput, float(DriveSample->Y));
-        TGuardValue<float> Brake(RawBrakeInput, float(DriveSample->Z));
-        Super::UpdateState(DeltaTime);
-        return;
+        TurnSample.Emplace(RawSteeringInput, float(DriveSample->X));
+        GasSample.Emplace(RawThrottleInput, float(DriveSample->Y));
+        BrakeSample.Emplace(RawBrakeInput, float(DriveSample->Z));
     }
 #endif
     // Transform only this simulation sample. Never feed an inverted value back
@@ -329,10 +356,10 @@ void UHybridBikeMovementComponent::UpdateState(float DeltaTime)
         TGuardValue<float> Steer(RawSteeringInput, TTDSharpAxis(RawSteeringInput));
         TGuardValue<float> Throttle(RawThrottleInput, TTDSharpAxis(RawThrottleInput));
         TGuardValue<float> Stop(RawBrakeInput, TTDSharpAxis(RawBrakeInput));
-        TGuardValue<float> Gas(ThrottleInputRate.RiseRate, ThrottleInputRate.RiseRate * 8.f);
-        TGuardValue<float> Brake(BrakeInputRate.RiseRate, BrakeInputRate.RiseRate * 7.f);
-        TGuardValue<float> Turn(SteeringInputRate.RiseRate, SteeringInputRate.RiseRate * 12.f);
-        TGuardValue<float> Release(SteeringInputRate.FallRate, SteeringInputRate.FallRate * 9.f);
+        TGuardValue<float> Gas(ThrottleInputRate.RiseRate, ThrottleInputRate.RiseRate * 9.6f);
+        TGuardValue<float> Brake(BrakeInputRate.RiseRate, BrakeInputRate.RiseRate * 8.4f);
+        TGuardValue<float> Turn(SteeringInputRate.RiseRate, SteeringInputRate.RiseRate * 14.4f);
+        TGuardValue<float> Release(SteeringInputRate.FallRate, SteeringInputRate.FallRate * 10.8f);
         Super::UpdateState(DeltaTime);
         return;
     }
@@ -346,7 +373,7 @@ void UHybridBikeMovementComponent::UpdateState(float DeltaTime)
     }
     case EChaosDrive::Cruise:
     {
-        if (bWaitingForForwardAfterLoad)
+        if (bWaitingForForwardAfterLoad || RawBrakeInput > KINDA_SMALL_NUMBER)
         {
             TGuardValue<float> Idle(RawThrottleInput, 0.f);
             Super::UpdateState(DeltaTime);

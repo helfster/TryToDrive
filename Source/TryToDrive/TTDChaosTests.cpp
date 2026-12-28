@@ -4,6 +4,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Components/BoxComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTTDChaosEventPoolTest, "TTD.Chaos.Events.ZoneFlags",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -44,7 +46,7 @@ bool FTTDChaosEventRulesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Gentle release"),Pull(310,0)<Pull(150,0));
     TestEqual(TEXT("Spilled"),Tank(0,.1f,0,330),0.f);
     TestTrue(TEXT("Water loss"),Tank(1,.1f,2,330)<1.f);
-    TestTrue(TEXT("Recovery"),Tank(.5f,.1f,0,330)>.5f);
+    TestTrue(TEXT("Recovery"),FMath::IsNearlyEqual(Tank(.5f,.1f,0,330),.50405f,.000001f));
     TestEqual(TEXT("Cannot farm refill at idle"),Tank(.5f,.1f,0,0),.5f);
     TestEqual(TEXT("No jitter at rest"),Rebound(94.f),0.f);
     TestTrue(TEXT("Bounce"),Rebound(480)>400.f);
@@ -75,26 +77,29 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTTDChaosRigTest, "TTD.Chaos.Bike",
 
 bool FTTDChaosRigTest::RunTest(const FString& Parameters)
 {
-    const FVector Front(81,0,29), Rear(-81,0,29);
     const auto* Settings = GetDefault<UTTDChaosSettings>();
     for (int32 Code : {1,2,3,4,6,7})
     {
         const FName Id(*FString::Printf(TEXT("Z%02d"),Code));
         const auto Shape = Settings->ShapeFor(Id);
         TestEqual(TEXT("Shape"), int32(Shape.Code), Code);
-        const FTTDBikeGeometry Layout(Shape,Front,Rear,29,29);
-        TestTrue(TEXT("Front aligned"), Layout.Place(Front).Equals(Front+Layout.AxleDelta[0],0.001));
-        TestTrue(TEXT("Rear aligned"), Layout.Place(Rear).Equals(Rear+Layout.AxleDelta[1],0.001));
-        TestTrue(TEXT("Distinct axles"), Layout.Place(Front).X-Layout.Place(Rear).X>120);
+        auto* Model = LoadObject<USkeletalMesh>(nullptr,*Shape.AssetPath());
+        auto* Collision = LoadObject<UPhysicsAsset>(nullptr,*Shape.AssetPath(true));
+        if (!TestNotNull(TEXT("Variant mesh"),Model) || !TestNotNull(TEXT("Variant PA"),Collision)) continue;
+        TestTrue(TEXT("Physics bodies"),Collision->SkeletalBodySetups.Num()>=3);
+        TestTrue(TEXT("Seats"),Model->FindSocket(TEXT("front_seat")) && Model->FindSocket(TEXT("rear_seat")));
+        TestTrue(TEXT("Color slots"),Model->GetMaterials().Num()>=7);
         for (int32 I=0; I<2; ++I)
         {
             const float Radius = Shape.Radius(I,29);
+            const FVector Hub = Model->GetComposedRefPoseMatrix(I ? TEXT("rear_wheel") : TEXT("front_wheel")).GetOrigin();
+            TestTrue(TEXT("Axle order"),I ? Hub.X<-40 : Hub.X>40);
+            TestTrue(TEXT("Tire meets road"),FMath::Abs(Hub.Z-Radius+28.29)<.12);
             if (Code==6)
             {
-                TestTrue(TEXT("Oval rolls"), Radius<29 && Shape.Radius(I,29,HALF_PI)>29);
+                TestTrue(TEXT("Oval rolls"), Radius>38 && Shape.Radius(I,29,HALF_PI)<31);
                 TestTrue(TEXT("Half turn"), FMath::IsNearlyEqual(Radius, Shape.Radius(I,29,PI),0.001f));
             }
-            else TestTrue(TEXT("Tire meets road"), FMath::Abs(29+Layout.AxleDelta[I].Z-Radius)<0.001);
         }
     }
     FTTDChaosZone Zone;
@@ -189,6 +194,23 @@ bool FTTDChaosSoloSettings::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTTDChaosViewTest, "TTD.Chaos.Camera.Overhead",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTTDChaosViewTest::RunTest(const FString& Parameters)
+{
+    float Heading=37.f;
+    for (int32 Angle=0; Angle<=360; ++Angle)
+    {
+        const FQuat Rotation=FRotator(Angle,37.,0).Quaternion();
+        Heading=TTDTopHeading(Heading,Rotation.GetForwardVector(),Rotation.GetUpVector().Z,1.f/60.f);
+        if (!TestTrue(TEXT("No heading reversal in somersault"), FMath::IsNearlyEqual(Heading,37.f,.01f))) return false;
+    }
+    const float Turn=TTDTopHeading(Heading,FVector::RightVector,1.,1.f/60.f);
+    TestTrue(TEXT("Steering resumes gradually"), Turn>37.f && Turn<40.f);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTTDChaosCruiseTest, "TTD.Chaos.Cruise",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -198,6 +220,7 @@ bool FTTDChaosCruiseTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Ignore idle axis noise"), TTDWaitForForward(true,.02f));
     TestFalse(TEXT("W starts cruise"), TTDWaitForForward(true,1.f));
     TestFalse(TEXT("Cruise stays on after release"), TTDWaitForForward(false,0.f));
+    TestTrue(TEXT("20% more sensitive"),FMath::IsNearlyEqual(TTDSharpAxis(.135f),.6f,.0001f));
     TestEqual(TEXT("Sharp deadzone"), TTDSharpAxis(.04f), 0.f);
     TestEqual(TEXT("Sharp reaches full left early"), TTDSharpAxis(-.42f), -1.f);
     TestEqual(TEXT("Sharp reaches full right early"), TTDSharpAxis(.42f), 1.f);

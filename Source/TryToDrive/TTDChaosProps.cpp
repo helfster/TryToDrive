@@ -35,7 +35,9 @@ UStaticMeshComponent* Prop(AActor* Owner, UStaticMesh* Mesh, const FLinearColor&
     return Part;
 }
 
-USkeletalMeshComponent* FindRider(APawn* Bike, int32 Seat)
+}
+
+USkeletalMeshComponent* TTDFindRider(AActor* Bike, int32 Seat)
 {
     if (!Bike) return nullptr;
     TInlineComponentArray<USkeletalMeshComponent*> Riders;
@@ -44,16 +46,30 @@ USkeletalMeshComponent* FindRider(APawn* Bike, int32 Seat)
         if (Mesh->GetFName() == (Seat ? TEXT("stylized_man_rear") : TEXT("stylized_man_front"))) return Mesh;
     return nullptr;
 }
-}
 
 void ATTDChaosManager::SetupProps()
 {
-    if (Active == TEXT("T12") && GetNetMode() != NM_DedicatedServer)
+    if (Active == TEXT("T12") && GetNetMode()!=NM_DedicatedServer)
     {
-        auto* Box = LoadObject<UStaticMesh>(nullptr,TEXT("/Game/content1/fbx/Custom_head_fbx/boxbomj_001.boxbomj_001"));
-        if (!Box) return;
-        for (int32 I=0; I<2; ++I) Boxes.Add(Prop(this, Box, FLinearColor::Transparent));
-        FollowProps();
+        UStaticMesh* Pumpkin = LoadObject<UStaticMesh>(nullptr,
+            TEXT("/Game/content2/Assets/fbx_level_hel/4_check/bp_assets/SM_Pumpkin_Carved_Lit_A.SM_Pumpkin_Carved_Lit_A"));
+        if (!Pumpkin) return;
+        const FBoxSphereBounds Bounds = Pumpkin->GetBounds();
+        const FVector Scale = FVector(25.,25.,23.) / Bounds.BoxExtent.ComponentMax(FVector(1.));
+        for (int32 I=0; I<2; ++I)
+        {
+            auto* Rider = TTDFindRider(Bike.Get(), I);
+            if (!Rider || Rider->bHiddenInGame || !Rider->DoesSocketExist(TEXT("Head"))) continue;
+            const FVector Pivot = FMath::Lerp(Rider->GetSocketLocation(TEXT("Head")),
+                Rider->GetSocketLocation(TEXT("HeadTop_End")),.46);
+            // The carved side of the Halloween mesh faces local -X.
+            const FQuat Facing = Bike->GetActorQuat()*FQuat(FVector::UpVector,UE_DOUBLE_PI);
+            auto* Hat = Prop(this,Pumpkin,FLinearColor::Transparent);
+            Hat->SetWorldTransform(FTransform(Facing,Pivot-Facing.RotateVector(Bounds.Origin*Scale),Scale));
+            Hat->AttachToComponent(Rider,FAttachmentTransformRules::KeepWorldTransform,TEXT("Head"));
+            Pumpkins[I] = Hat;
+        }
+        return;
     }
     if (Active != TEXT("T09") || !HasAuthority()) return;
     for (auto It=GetWorld()->GetPlayerControllerIterator(); It && Sticks.Num()<2; ++It)
@@ -69,20 +85,6 @@ void ATTDChaosManager::SetupProps()
         Stick->Seat = Index ? FMath::Clamp(Index->GetPropertyValue_InContainer(PC),0,1) : Sticks.Num();
         if (Sticks.Num() && Sticks[0].IsValid() && Sticks[0]->Seat == Stick->Seat) Stick->Seat = 1 - Stick->Seat;
         Sticks.Add(Stick);
-    }
-}
-
-void ATTDChaosManager::FollowProps()
-{
-    for (int32 I=0; I<Boxes.Num(); ++I)
-    {
-        auto* Box = Boxes[I].Get();
-        if (!Box) continue;
-        auto* Rider = FindRider(Bike.Get(), I);
-        Box->SetVisibility(Rider && Rider->IsVisible() && !Rider->bHiddenInGame);
-        if (Rider)
-            Box->SetWorldLocationAndRotation(Rider->GetSocketLocation(TEXT("Head")) + Bike->GetActorUpVector()*12.,
-                Bike->GetActorQuat());
     }
 }
 
@@ -113,7 +115,7 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (GetNetMode()==NM_DedicatedServer || !IsValid(Bike)) return;
-    if (!Rider.IsValid()) Rider = FindRider(Bike, Seat);
+    if (!Rider.IsValid()) Rider = TTDFindRider(Bike, Seat);
     if (!Rider.IsValid()) return;
     auto* PC = Cast<APlayerController>(GetOwner());
     const bool bLocal = PC && PC->IsLocalController();
@@ -123,7 +125,7 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
         UE_LOG(LogTemp,Display,TEXT("Chaos stick net=%d seat=%d local=%d hand=%d"),
             int32(GetNetMode()),Seat,bLocal,Rider->DoesSocketExist(TEXT("RightHand")));
 #endif
-    if (!bAimInitialized) { Yaw = Seat ? -49.f : 39.f; Pitch = 18.f; bAimInitialized = true; }
+    if (!bAimInitialized) { Yaw = 0.f; Pitch = 22.f; bAimInitialized = true; }
     if (bLocal)
     {
         float X = 0, Y = 0;
@@ -132,8 +134,18 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
         PC->GetInputAnalogStickState(EControllerAnalogStick::CAS_RightStick,Stick.X,Stick.Y);
 #if WITH_EDITOR && TT_ENABLE_PRACTICE
         if (bPair) X = DeltaSeconds * (Seat ? -430.f : 430.f);
+        if (FParse::Param(FCommandLine::Get(),TEXT("TTDChaosBadgeTest")))
+        {
+            X = DeltaSeconds * 62.f;
+            Y = -DeltaSeconds * 15.f;
+        }
+        else if (FParse::Param(FCommandLine::Get(),TEXT("TTDChaosInputs")))
+        {
+            X = DeltaSeconds * (Yaw<70.f ? 49.f : 0.f);
+            Y = -DeltaSeconds * 20.f;
+        }
 #endif
-        Yaw = FMath::UnwindDegrees(Yaw + X * 0.65f + Stick.X * DeltaSeconds * 230.f);
+        Yaw = FMath::Clamp(float(Yaw + X * 0.65f + Stick.X * DeltaSeconds * 230.f), -75.f,75.f);
         Pitch = FMath::Clamp(float(Pitch - Y * 0.42f + Stick.Y * DeltaSeconds * 115.f), 6.f, 57.f);
         if (GetWorld()->GetTimeSeconds() >= NextSend)
         {
@@ -145,13 +157,14 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
     }
     else if (Packed)
     {
-        Yaw = FMath::FixedTurn(Yaw, float(FRotator::DecompressAxisFromByte(Packed & 255)), 480.f*DeltaSeconds);
+        const float Target = FMath::UnwindDegrees(float(FRotator::DecompressAxisFromByte(Packed & 255)));
+        Yaw = FMath::FInterpTo(Yaw,FMath::Clamp(Target,-75.f,75.f),DeltaSeconds,16.f);
         Pitch = FMath::FInterpTo(Pitch, FMath::Clamp(float(Packed >> 8)*0.25f,6.f,57.f), DeltaSeconds, 14.f);
     }
 
-    Pivot = Bike->GetActorLocation()+FVector(0,0,110);
+    Pivot = Bike->GetActorLocation()+FVector(0,0,127);
     const FVector Direction = FRotator(Pitch, Bike->GetActorRotation().Yaw + Yaw, 0).Vector();
-    const double Reach = bLocal ? 340. : 263.;
+    const double Reach = 408.;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(ChaosStick),false,Bike);
     auto TryEye = [&](const FVector& Candidate)
     {
@@ -163,8 +176,7 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
         return true;
     };
     if (!TryEye(Pivot + Direction * Reach) &&
-        !TryEye(Pivot + FVector(0,0,180) + Direction * 74.) &&
-        !TryEye(Pivot + FVector(-Direction.X,-Direction.Y,Direction.Z) * Reach))
+        !TryEye(Pivot + FVector(0,0,180) + Direction * 74.))
     {
         if (bReady) for (auto& Part : Parts) Part->SetVisibility(false);
         bReady = false;
@@ -172,7 +184,15 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
     }
     if (!bReady) for (auto& Part : Parts) Part->SetVisibility(true);
     const FVector CameraDirection = (Eye-Pivot).GetSafeNormal();
-    const FVector Grip = Rider->GetSocketLocation(TEXT("RightHand"));
+    const FVector Shoulder = Rider->GetSocketLocation(TEXT("RightArm"));
+    const FVector Out = Bike->GetActorRightVector();
+    // Sweep the arm out from the shoulder. Keep the elbow bent and the
+    // grip in front of the chest even at the opposite end of the selfie arc.
+    const double Sweep = FMath::Sin(FMath::DegreesToRadians(Yaw));
+    const double Raise = (Pitch-22.)/35.;
+    const FVector Offset = Bike->GetActorForwardVector()*(38.-13.*FMath::Square(Sweep))
+        + Out*(13.+31.*Sweep) + Bike->GetActorUpVector()*(Raise*34.-5.);
+    Grip = Shoulder + Offset.GetClampedToMaxSize(46.);
     if (Parts.IsEmpty())
     {
         auto* Tube = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -186,19 +206,37 @@ void ATTDChaosStick::Tick(float DeltaSeconds)
         Parts.Add(Prop(this,Block,FLinearColor(0.012f,0.018f,0.025f)));
         Parts.Add(Prop(this,Block,FLinearColor(0.12f,0.42f,0.61f)));
         Parts.Add(Prop(this,Orb,FLinearColor(0.02f,0.1f,0.2f)));
+        for (int32 I=0;I<11;++I)
+            Parts.Add(Prop(this,Tube,(I<2 || I==10) ? FLinearColor(.97f,.38f,.024f) : FLinearColor(.035f,.055f,.084f)));
+        auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/content0/worlds/overworld_chaos/M_EventPaint.M_EventPaint"));
+        for (int32 I : {0,2,3,4,9,10,11,12,13,14,15,16})
+            if (Paint)
+                if (auto* M=Parts[I]->CreateDynamicMaterialInstance(0,Paint))
+                {
+                    M->SetVectorParameterValue(TEXT("Tint"),I==2 || I==3 ? FLinearColor(.145f,.185f,.234f) : FLinearColor(.024f,.041f,.062f));
+                    M->SetScalarParameterValue(TEXT("GlossRoughness"),I==2 || I==3 ? .18f : .45f);
+                }
     }
     const FVector End = Eye - FVector(0,0, bLocal ? 34 : 7);
-    const FVector Axis = (End-Grip).GetSafeNormal();
+    Shaft = (End-Grip).GetSafeNormal();
+    const FVector Axis = Shaft;
     const double Length = FVector::Distance(Grip, End);
     auto Tube = [&](int32 I, double A, double B, double R)
     {
         Parts[I]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat(),
             Grip+Axis*((A+B)*0.5),FVector(R,R,(B-A)*0.01)));
     };
-    Tube(0,-6,16,0.046);
-    Tube(1,14,19,0.052);
-    Tube(2,19,Length*0.49,0.028);
-    Tube(3,Length*0.49,Length,0.017);
+    Tube(0,-9,17,.072);
+    Tube(1,16,20,.081);
+    Tube(2,20,Length*.49,.046);
+    Tube(3,Length*.49,Length,.033);
+    Tube(7,-10,-7,.078);
+    Tube(8,Length*.49-2,Length*.49+3,.059);
+    Tube(9,Length-7,Length,.055);
+    for (int32 I=0;I<5;++I) Tube(10+I,-5+4*I,-3+4*I,.078);
+    Tube(15,Length*.49+3,Length*.74,.038);
+    Tube(16,Length*.74-2,Length*.74+4,.047);
+    Tube(17,Length*.74+1,Length*.74+3,.048);
     const FQuat Facing = (-CameraDirection).Rotation().Quaternion();
     const FVector Phone = End+Facing.GetUpVector()*5.;
     Parts[4]->SetWorldTransform(FTransform(Facing,Phone,FVector(0.019,0.23,0.12)));
@@ -295,7 +333,12 @@ void ATTDChaosMeteor::NotifyHit(UPrimitiveComponent* Self, AActor* Other, UPrimi
             UE_LOG(LogTemp, Display, TEXT("Chaos impact radius=%d sparks=%d markers=%d"), Radius,Sparks.Num(),Target.Num());
 #endif
         Burst(Position);
-        SetLifeSpan(0.58f);
+        Rock->SetAngularDamping(.72f);
+        Rock->SetLinearDamping(.62f);
+        const FVector Roll = FVector::VectorPlaneProject(FVector(68, Radius%2 ? 110 : -110,0),Normal);
+        Rock->SetPhysicsLinearVelocity(Roll + Normal*52.);
+        Rock->SetPhysicsAngularVelocityInRadians(FVector::CrossProduct(Normal,Roll)/double(Radius));
+        SetLifeSpan(1.65f);
     }
 }
 
@@ -304,10 +347,6 @@ void ATTDChaosMeteor::Burst_Implementation(FVector_NetQuantize Position)
     if (auto* Sound = UTTDSound::Get(GetWorld())) Sound->Impact();
     Impact = Position;
     Age = 0.f;
-    Rock->SetSimulatePhysics(false);
-    Rock->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Rock->SetHiddenInGame(true);
-    if (Core.IsValid()) Core->SetVisibility(false);
     for (auto Mark : Target) if (Mark.IsValid()) Mark->SetVisibility(false);
 }
 
@@ -320,11 +359,10 @@ void ATTDChaosMeteor::Tick(float DeltaSeconds)
     const FVector Origin = bHit ? Impact+FVector(0,0,12) : GetActorLocation();
     const float T = GetGameTimeSinceCreation();
     const float Fade = bHit ? FMath::Max(0.f,1.f-Age/0.55f) : 1.f;
-    if (!bHit)
     {
         const FBox Bounds = Core->GetStaticMesh()->GetBoundingBox();
         const FVector Size = FVector(2.14*Radius)/Bounds.GetSize();
-        Core->SetWorldTransform(FTransform(GetActorQuat(),Origin-GetActorQuat().RotateVector(Bounds.GetCenter()*Size),Size));
+        Core->SetWorldTransform(FTransform(GetActorQuat(),GetActorLocation()-GetActorQuat().RotateVector(Bounds.GetCenter()*Size),Size));
     }
     Fire->SetWorldLocation(Origin);
     Fire->SetIntensity(bHit ? 50000.f*Fade*Fade : 9000.f);

@@ -6,6 +6,8 @@ float TestVolume = -1.f;
 FName TestPanel;
 int32 TitleClick = 0;
 float TransitionWait = 0.f;
+int32 MenuCapture = -1;
+TSharedPtr<SWidget> CursorSample;
 void Test(FSlateApplication& App, float Delta)
 {
     using namespace TTDMenu;
@@ -55,8 +57,10 @@ void Test(FSlateApplication& App, float Delta)
         UE_LOG(LogTemp,Display,TEXT("TTDMouse title click %d"),TitleClick);
         return;
     }
+    const bool bLobby = FParse::Param(FCommandLine::Get(),TEXT("TTDMouseLobby"));
+    if (bLobby && (Page!=EPage::Lobby || World()->GetTimeSeconds()<12.f)) return;
     auto* Panel = Current();
-    if (TestStep == 0 && (!Panel || !Visible(Child(UI,TEXT("canvas_Main"))) || Visible(Child(UI,TEXT("canvas_Start")))
+    if (!bLobby && TestStep == 0 && (!Panel || !Visible(Child(UI,TEXT("canvas_Main"))) || Visible(Child(UI,TEXT("canvas_Start")))
         || World()->GetTimeSeconds() < 16.f)) return;
     auto Fail = [&](const TCHAR* Reason)
     {
@@ -74,6 +78,39 @@ void Test(FSlateApplication& App, float Delta)
             if (Visible(W)) UE_LOG(LogTemp,Display,TEXT("TTDMouse row=%s opacity=%.2f"),*W->GetName(),W->GetRenderOpacity());
         }
     }
+    auto* Viewport = World()->GetGameViewport();
+    if (!Viewport || !BikeCursor || Viewport->GetSoftwareCursorWidget(EMouseCursor::Default)!=BikeCursor)
+    { Fail(TEXT("software cursor")); return; }
+    if (CursorSample)
+    {
+        Viewport->RemoveViewportWidgetContent(CursorSample.ToSharedRef());
+        CursorSample.Reset();
+    }
+    if ((Panel || bLobby) && MenuCapture!=TestStep && (TestStep==0 || TestStep==2 || TestStep==12))
+    {
+        MenuCapture = TestStep;
+        // Offscreen windows lack an OS pointer. Draw a sample beside the hints
+        // for the capture only, keeping synthetic hit tests independent of it.
+        if (Panel && TestStep==2)
+        {
+            CursorSample = SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+                + SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(190,0,0,12)
+                [ SNew(SBikeCursor) ];
+            Viewport->AddViewportWidgetContent(CursorSample.ToSharedRef(),100);
+        }
+        const FString File = FString::Printf(TEXT("Chaos26/Menu-%u-%02d.png"),FPlatformProcess::GetCurrentProcessId(),TestStep);
+        FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),File),true,false,false,FIntRect(),true);
+        TestDelay=.28f;
+        return;
+    }
+    auto ButtonFor = [&](FName Action) -> UWidget*
+    {
+        auto* Keys = Cast<UPanelWidget>(Child(Child(UI,TEXT("keyHelper")),TEXT("HorizontalBox")));
+        if (Keys)
+            for (auto* Key: Keys->GetAllChildren())
+                if (HintAction(Key)==Action && Plates.FindRef(Key).IsValid()) return Key;
+        return nullptr;
+    };
     auto Click = [&](UWidget* W, float X=.5f, bool bCancel=false, bool bRight=false, float DragTo=-1.f)
     {
         if (!W) return false;
@@ -99,6 +136,29 @@ void Test(FSlateApplication& App, float Delta)
         HandleMouseButtonUpEvent(App,ReleaseEvent);
         return Took;
     };
+    if (bLobby)
+    {
+        const FName Tag = Layer(UI,TEXT("ui_layer"));
+        if (!TestStep)
+        {
+            auto* Extra = Cast<UPanelWidget>(Child(Child(UI,TEXT("LobbyDifficultiSettings")),TEXT("HorizontalBox")));
+            if (!ButtonFor(TEXT("ia_lobby_ready")) || !ButtonFor(TEXT("Back")) || !ButtonFor(TEXT("ia_lobby_settings"))
+                || !Extra || !Click(Extra->GetChildAt(0)))
+            { Fail(TEXT("lobby shortcuts")); return; }
+            TestDelay=1.5f;
+            ++TestStep;
+        }
+        else
+        {
+            if (Tag==TEXT("UI.Lobby.Settings.Map") || Tag==TEXT("UI.Lobby.Settings.Difficulty"))
+            {
+                UE_LOG(LogTemp,Display,TEXT("TTDMouse PASS lobby shortcuts and map transition"));
+            }
+            else Fail(TEXT("lobby transition"));
+            TestStep=-1;
+        }
+        return;
+    }
     auto* Volume = Cast<USlider>(Child(Child(Child(UI,TEXT("settings_audio_sounds")),TEXT("uw_settings_float")),TEXT("Slider")));
     if (bPause)
     {
@@ -116,7 +176,9 @@ void Test(FSlateApplication& App, float Delta)
     switch (TestStep)
     {
         case 0: Pass = Controller->bShowMouseCursor && Click(Child(UI,TEXT("btn_settings")),.5f,true); break;
-        case 1: Pass = Panel && Panel->GetFName() == TEXT("layout_main") && Click(Child(UI,TEXT("btn_settings"))); break;
+        case 1: // The cancelled press in step 0 focused Settings.
+            Pass = Panel && Panel->GetFName()==TEXT("layout_main") && Click(ButtonFor(TEXT("IA_MenuSubmit")));
+            break;
         case 2: Pass = Click(Child(UI,TEXT("btn_settings_audio"))); break;
         case 3:
             if (!Volume) { Fail(TEXT("missing slider")); return; }
@@ -128,7 +190,8 @@ void Test(FSlateApplication& App, float Delta)
                 && FMath::IsNearlyEqual(Volume->GetValue(),TestVolume,.001f);
             if (Volume) Volume->SetValue(TestVolume);
             break;
-        case 5: case 9: case 10: Pass = Click(UI,.5f,false,true); break;
+        case 5: case 10: Pass = Click(UI,.5f,false,true); break;
+        case 9: Pass = Click(ButtonFor(TEXT("Back"))); break;
         case 6: Pass = Click(Child(UI,TEXT("btn_settings_control"))); break;
         case 7:
             TestIndex = At;

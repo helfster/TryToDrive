@@ -94,6 +94,7 @@ void UTTDRideFX::ResetRide()
     QuietUntil=VoiceUntil=FrameUntil=0;
     VisualRank=0;
     Last.Reset();
+    JumpUntil=0;
     Pending=FAccent();
     Outgoing=FAccent();
     if (Voice.IsValid()) Voice->Stop();
@@ -462,6 +463,9 @@ void UTTDRideFX::Sample(float Dt)
 void UTTDRideFX::Burst(FName Cue,FVector P,float Power)
 {
     if (!Bike.IsValid() || Silence>0 || bFinished || P.ContainsNaN()) return;
+    // The timing prompt must survive visual/audio priority filtering.
+    if (Cue=="Ready") JumpUntil=Clock+1.f;
+    if (Cue=="Jump") JumpUntil=0;
     const int32 Priority=Cue=="Near" && Power<.75f ? 1 : Ride::Priority(Cue);
     const float Interval=Ride::IsSlip(Cue) ? .09f : Cue=="Near" ? .65f : Cue=="Pad" ? .35f : .15f;
     if (const float* At=Last.Find(Cue); At && Clock-*At<Interval) return;

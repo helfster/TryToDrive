@@ -54,7 +54,12 @@ private:
     };
 
     FRider Riders[2];
-    TOptional<FTTDBikeGeometry> Geometry;
+    struct FFrameBox
+    {
+        FTransform Local;
+        FVector Extent;
+    };
+    TArray<FFrameBox> FrameBoxes;
     bool bBound = false;
     double NextRebound = 0.0;
     void Bind(UHybridBikeMovementComponent& Movement, USkeletalMeshComponent& Body, const FTTDBikeShape& Shape);

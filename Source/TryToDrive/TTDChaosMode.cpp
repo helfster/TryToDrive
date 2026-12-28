@@ -13,6 +13,9 @@
 #include "UObject/StructOnScope.h"
 #if TT_ENABLE_PRACTICE
 #include "UnrealClient.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "TTDRideFX.h"
 #include "Misc/Paths.h"
 #include "TTDTeleportDebug.h"
 #include "Widgets/Input/SButton.h"
@@ -98,12 +101,8 @@ TArray<FName> UTTDChaosSettings::TemporaryPool(bool bSolo) const
 FTTDBikeShape UTTDChaosSettings::ShapeFor(FName Id) const
 {
     FTTDBikeShape Shape;
-    if (Id == TEXT("Z01")) { Shape.Code = 1; Shape.Scale = FMath::Clamp(FrontSize, 1.10f, 1.85f); }
-    if (Id == TEXT("Z02")) { Shape.Code = 2; Shape.Scale = FMath::Clamp(RearSize, 1.10f, 1.75f); }
-    if (Id == TEXT("Z03")) { Shape.Code = 3; Shape.Scale = FMath::Clamp(LongSize, 1.10f, 1.65f); }
-    if (Id == TEXT("Z04")) { Shape.Code = 4; Shape.Scale = FMath::Clamp(ShortSize, 0.78f, 0.95f); }
-    if (Id == TEXT("Z06")) { Shape.Code = 6; Shape.Scale = FMath::Clamp(OvalSize, 0.04f, 0.18f); }
-    if (Id == TEXT("Z07")) { Shape.Code = 7; Shape.Scale = FMath::Clamp(BallSize, 1.00f, 1.35f); }
+    for (uint8 Code : {1,2,3,4,6,7})
+        if (Id == FName(*FString::Printf(TEXT("Z%02d"),Code))) Shape.Code = Code;
     Shape.Grip = FMath::Clamp(BallGrip, 0.10f, 0.85f);
     return Shape;
 }
@@ -423,7 +422,7 @@ void ATTDChaosManager::SyncEffect()
             else UpdateRoles(true);
         }
     }
-    if (State.Shape.Code) ApplyBikeShape();
+    if (State.Shape.Code || Active == TEXT("T09")) ApplyBikeShape();
     BeginEvent();
     SetupProps();
     if (GetNetMode() != NM_DedicatedServer) SetupView();
@@ -455,6 +454,12 @@ void ATTDChaosManager::Tick(float DeltaSeconds)
         UE_LOG(LogTTDChaos,Display,TEXT("Pair cue net=%d effect=%s serial=%d stage=%d level=%d since=%.2f value=%.2f"),
             int32(GetNetMode()),*Active.ToString(),Cue.Serial,Cue.Stage,Cue.Level,Cue.Since,Cue.Value);
     }
+    static const bool bInputTest = FParse::Param(FCommandLine::Get(),TEXT("TTDChaosInputs"));
+    if (bInputTest && HasAuthority() && IsSolo())
+    {
+        InputCheck(ServerTime());
+        return;
+    }
     if (bEventTest && HasAuthority() && IsSolo())
     {
         CheckEvents(ServerTime());
@@ -473,7 +478,7 @@ void ATTDChaosManager::Tick(float DeltaSeconds)
         if (!bStarted) return;
         if (!TestAt) { TestAt = ServerTime() + 1.0; return; }
         static const FName TestEffects[] = {TEXT("Z01"), TEXT("Z02"), TEXT("Z03"), TEXT("Z04"), TEXT("Z06"), TEXT("Z07"),
-            TEXT("T09"), TEXT("Z09"), TEXT("E01"), TEXT("E02"), TEXT("E03"), TEXT("E04"), TEXT("T01"), TEXT("T11"), TEXT("Z08"), TEXT("T04"), TEXT("T07")};
+            TEXT("T09"), TEXT("Z09"), TEXT("E01"), TEXT("E02"), TEXT("E03"), TEXT("E04"), TEXT("T01"), TEXT("T11"), TEXT("Z08"), TEXT("T04"), TEXT("T07"), TEXT("T06"), TEXT("T08"), TEXT("T10"), TEXT("T12"), TEXT("T02"), TEXT("T05")};
         DebugEffect(TestEffects[TestStep++ % UE_ARRAY_COUNT(TestEffects)]);
 #if WITH_EDITOR
         if (Active==TEXT("E02") || Active==TEXT("E03"))
@@ -493,6 +498,7 @@ void ATTDChaosManager::EndPlay(const EEndPlayReason::Type Reason)
     ClearEffect();
     if (HUD && GetWorld()->GetGameViewport())
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(HUD.ToSharedRef());
+    Badge.Reset();
     HUD.Reset();
     Super::EndPlay(Reason);
 }
@@ -551,6 +557,102 @@ static bool ClickPracticeButton(const TSharedRef<SWidget>& Widget, FName Tag)
 #endif
 
 #if WITH_EDITOR
+// Compare the two limits on an isolated straight in the game world. Feed the
+// same raw axes as normal riding, including the release between reverse and cruise.
+void ATTDChaosManager::InputCheck(double Now)
+{
+    auto* Body = Cast<UPrimitiveComponent>(Bike->GetRootComponent());
+    if (!Body || !bStarted || TestAt==MAX_dbl || !Move->IsPhysicsStateCreated() || Move->GetNumWheels()!=2) return;
+    if (!DriveStart.IsSet())
+    {
+        DebugEffect(TEXT("Stop"));
+        auto* Surface = NewObject<UStaticMeshComponent>(this);
+        Surface->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+        Surface->SetCollisionProfileName(TEXT("BlockAll"));
+        const FVector Origin=Bike->GetActorLocation()+FVector(0,0,3200);
+        Surface->SetWorldTransform(FTransform(FQuat::Identity,Origin-FVector(0,0,50),FVector(300,32,1)));
+        Surface->RegisterComponent();
+        DriveStart=FTransform(FQuat::Identity,Origin+FVector(0,0,36),Bike->GetActorScale3D());
+        TestAt=Now+.5;
+        Move->DriveSample=FVector::ZeroVector;
+        return;
+    }
+    if (Now<TestAt) return;
+    const FName Steps[]={TEXT("Stop"),TEXT("T02"),TEXT("T05"),TEXT("T06"),TEXT("T09"),TEXT("Z09"),TEXT("T12")};
+    if (TestStep>=UE_ARRAY_COUNT(Steps))
+    {
+        Move->DriveSample.Reset();
+        DebugEffect(TEXT("Stop"));
+        UE_LOG(LogTTDChaos,Display,TEXT("InputCheck complete"));
+        TestAt=MAX_dbl;
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    if (CapturedStep!=TestStep)
+    {
+        CapturedStep=TestStep;
+        DebugEffect(Steps[TestStep]);
+        Bike->SetActorTransform(DriveStart.GetValue(),false,nullptr,ETeleportType::TeleportPhysics);
+        Body->SetPhysicsLinearVelocity(FVector::ZeroVector);
+        Body->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+        Move->SetTargetGear(1,true);
+        Move->DriveSample=FVector::ZeroVector;
+        Move->bWaitingForForwardAfterLoad=TestStep==2;
+        DrivePhase=0;
+        DrivePeak=DriveSteer=DriveTilt=0.f;
+        TestAt=Now;
+        return;
+    }
+    const double Age=Now-TestAt;
+    const float Speed=Move->GetForwardSpeed();
+    if (TestStep<2)
+    {
+        Move->DriveSample=FVector(0,Age>.5 ? 1 : 0,0);
+        if (Age<7.) return;
+        UE_LOG(LogTTDChaos,Display,TEXT("InputCheck %s speed=%.1f baseline=%.1f"),*Steps[TestStep].ToString(),Speed,StopSpeed);
+        if (!TestStep) StopSpeed=Speed;
+        else if (StopSpeed<50 || Speed<StopSpeed*1.85f || Speed>StopSpeed*2.15f)
+            UE_LOG(LogTTDChaos,Error,TEXT("InputCheck speed ratio"));
+    }
+    if (TestStep==2)
+    {
+        Move->DriveSample=FVector(0,Age>1. && Age<1.6 ? 1:0,Age>=1.6 && Age<4.2 ? 1:0);
+        if (Age>.6 && Age<1.) DriveTilt=FMath::Max(DriveTilt,FMath::Abs(Speed));
+        if (Age>2. && Age<4.2) DriveSteer=FMath::Min(DriveSteer,Speed);
+        if (Age<5.9) return;
+        UE_LOG(LogTTDChaos,Display,TEXT("InputCheck cruise idle=%.1f reverse=%.1f resume=%.1f"),DriveTilt,DriveSteer,Speed);
+        if (DriveTilt>12 || DriveSteer>-15 || Speed<25) UE_LOG(LogTTDChaos,Error,TEXT("InputCheck cruise"));
+    }
+    if (TestStep>=3)
+    {
+        if (TestStep==3 && !DrivePhase && Age>.45)
+        {
+            Move->RideCue(TEXT("Ready"),Bike->GetActorLocation(),1.f);
+            DrivePhase=1;
+        }
+        if (TestStep==6 && View.IsValid()) View->Effect=TEXT("Profile");
+        if (Age<(TestStep==5 ? 3.4 : (TestStep==6 ? 2.6 : 1.))) return;
+        if (DrivePhase<2)
+        {
+            const FString File=FString::Printf(TEXT("Chaos26/Input-%u-%s.png"),FPlatformProcess::GetCurrentProcessId(),*Active.ToString());
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),File),true,false,false,FIntRect(),true);
+            DrivePhase=2;
+            return;
+        }
+        if (FScreenshotRequest::IsScreenshotRequested()) return;
+        if (TestStep==4 && View.IsValid() && DrivePhase<5)
+        {
+            View->Effect=TEXT("Profile");
+            if (Age<1.6+(DrivePhase-2)*.85) return;
+            const FString Frame=FString::Printf(TEXT("Chaos26/Input-%u-Selfie-%d.png"),FPlatformProcess::GetCurrentProcessId(),DrivePhase);
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),Frame),true,false,false,FIntRect(),true);
+            ++DrivePhase;
+            return;
+        }
+    }
+    ++TestStep;
+}
+
 // Identical straight, turn, brake and recovery on the same road, including a stock reference.
 void ATTDChaosManager::DriveCheck(double Now)
 {
@@ -779,6 +881,11 @@ void ATTDChaosManager::Smoke(double Now)
 #endif
             DebugEffect(Id);
         TestAt = Now + (Active == TEXT("Z09") ? 2.53 : (HasEvent() ? 1.15 : 0.7));
+#if WITH_EDITOR
+        if (FParse::Param(FCommandLine::Get(),TEXT("TTDChaosBadgeTest")) &&
+            (Id==TEXT("T06") || Id==TEXT("T09") || Id==TEXT("T12") || Id==TEXT("E02")))
+            TestAt = Now+3.1;
+#endif
         return;
     }
     switch (TestStep++ - UE_ARRAY_COUNT(Steps))

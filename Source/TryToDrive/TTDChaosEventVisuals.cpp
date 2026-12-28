@@ -4,6 +4,8 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -34,6 +36,9 @@ struct FTTDEventDisplay
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Parts;
     TWeakObjectPtr<UPointLightComponent> Light;
     int32 Cursor = 0;
+    double Spin = 0.;
+    TArray<TWeakObjectPtr<UMeshComponent>> Ocean;
+    TWeakObjectPtr<USkeletalMeshComponent> Riders[2];
     FVector LastV;
     FVector LocalG = FVector::ZeroVector;
     FRotator Tilt = FRotator::ZeroRotator;
@@ -120,7 +125,7 @@ struct FTTDEventDisplay
         const bool Alert = Cue.Stage==0;
         const FVector Aim = Grab ? P : FVector(Cue.Mark);
         const FVector Base = Grab || Alert ? Aim : P;
-        const FVector Floater = Base + Turn.RotateVector(FVector(553,261*FMath::Sin(T*.83),235+18*FMath::Sin(T*2.7)));
+        const FVector Floater = Base + Turn.RotateVector(FVector(706,310+86*FMath::Sin(T*.83),323+19*FMath::Sin(T*2.7)));
         const FQuat TiltUfo = Turn * FRotator(22,0,8*FMath::Sin(T*2.)).Quaternion();
         Basis = FTransform(TiltUfo,Floater);
         Disk({0,0,0},{390,390,63},Navy);
@@ -144,7 +149,32 @@ struct FTTDEventDisplay
             Disk(Offset,{38,38,26},Navy);
             Glow(Offset-FVector(0,0,5),{29,29,25},I%3 ? Aqua : C(5,2,.14f));
         }
-        Glow({0,0,-49},{136,136,18},Aqua);
+        // Three swept fins, rotating turbine petals and a suspended pickup magnet.
+        for (int32 I=0; I<3; ++I)
+        {
+            const double A = I*2.*PI/3. + T*.38;
+            const FVector Side = Circle(A), Tangent = Circle(A+PI*.5);
+            const FQuat Q = FRotator(0,FMath::RadiansToDegrees(A)-28.,-16).Quaternion();
+            const FVector Fin = Side*183. - Tangent*23. + FVector(0,0,9);
+            Part(EPart::Block,ESkin::Paint,Fin,{86,37,17},Coral,Q);
+            Part(EPart::Ball,ESkin::Paint,Fin+Side*27.,{71,48,41},Navy,Q);
+            Part(EPart::Ball,ESkin::Glow,Fin+Side*30.-FVector(0,0,14),{48,34,26},Aqua,Q);
+            Rod(Fin+Side*27.,Fin+Side*42.+FVector(0,0,39),6.,Snow);
+            Glow(Fin+Side*42.+FVector(0,0,39),FVector(15),C(4,.48f,.05f));
+        }
+        for (int32 I=0;I<8;++I)
+        {
+            const double A = I*PI/4.-T*1.17;
+            const FQuat Q=FRotator(-13,FMath::RadiansToDegrees(A)+18,0).Quaternion();
+            Part(EPart::Block,ESkin::Paint,Circle(A)*113.-FVector(0,0,35),{80,33,12},I%2?Snow:Coral,Q);
+        }
+        for (int32 I : {-1,1})
+        {
+            const FVector Claw(0,I*65.,-54.-(Grab?16:0));
+            Rod({0,31.*I,-30},Claw,11.,Navy);
+            Rod(Claw,Claw+FVector(0,-16.*I,-16),9.,ChaosVisualGold);
+        }
+        Glow({0,0,-49},{120,120,18},Aqua);
         const FVector Apex = Basis.TransformPosition(FVector(0,0,-46));
         Basis = FTransform::Identity;
         FVector Foot = Aim-FVector(0,0,27);
@@ -172,85 +202,69 @@ struct FTTDEventDisplay
         Illuminate(Foot+FVector(0,0,120),C(.04f,1,.46f),Grab ? 58000 : Alert ? 16000 : 0);
     }
 
-    void Aquarium(const FTTDEventCue& Cue,FVector P,FQuat Turn,FVector V,double T,double Age,float Dt)
+    void Pitchers(APawn* Bike,const FTTDEventCue& Cue,FQuat Turn,FVector V,double T,double Age,float Dt)
     {
-        const float Fill = Cue.Level*.01f;
+        const double Fill = Cue.Level*.01;
         const FVector G = Turn.UnrotateVector((V-LastV)/FMath::Max(Dt,.001f));
         LocalG = FMath::VInterpTo(LocalG,G.GetClampedToMaxSize(1300),Dt,7.f);
         Tilt = FMath::RInterpTo(Tilt,TTDChaosEvents::Slosh(LocalG),Dt,5.f);
         LastV = V;
-        const FTransform TankFrame(Turn,P+Turn.RotateVector(FVector(-154,0,63)));
-        Basis = TankFrame;
-        for (int32 I : {-1,1})
+        if (!Riders[0].IsValid() || !Riders[1].IsValid())
         {
-            Rod({-13,25.*I,-36},{69,10.*I,-33},4.,Navy);
-            Rod({18,26.*I,-36},{99,11.*I,6},4.,Navy);
-        }
-        Box({0,0,-36},{66,157,8},Navy);
-        Box({0,0,-33},{65,156,3},ChaosVisualGold);
-        Box({0,0,-29},{59,148,5},C(.72f,.42f,.17f));
-        for (int32 I : {-1,1})
-        {
-            Box({30.*I,0,35},{4,158,5},Navy);
-            Box({0,76.*I,35},{64,5,5},Navy);
-            Box({0,76.*I,-2},{64,5,66},Coral);
-            for (int32 J : {-1,1})
+            TInlineComponentArray<USkeletalMeshComponent*> Meshes;
+            Bike->GetComponents(Meshes);
+            for (auto* Rider : Meshes)
             {
-                Box({29.*J,74.*I,1},{5,5,69},Navy);
-                Box({30.*J,74.*I,34},{8,10,9},ChaosVisualGold);
+                if (Rider->GetFName()==TEXT("stylized_man_front")) Riders[0]=Rider;
+                if (Rider->GetFName()==TEXT("stylized_man_rear")) Riders[1]=Rider;
             }
         }
-        Part(EPart::Block,ESkin::Glass,{0,0,1},{61,150,67},C(.07f,.42f,.6f,.054f));
-        const double Depth=12.+Fill*39.;
-        const double WaterZ=Depth-27.;
-        Part(EPart::Block,ESkin::Glass,{0,0,-27.+Depth*.5},{58,146,Depth},C(.003f,.245f,.44f,.24f));
-        const FQuat WaterQ = FRotator(Tilt.Pitch*.7+2*FMath::Sin(T*2.7),0,Tilt.Roll*.58+2*FMath::Sin(T*3.1)).Quaternion();
-        Part(EPart::Ball,ESkin::Glass,{0,0,WaterZ},{58,150,7},C(.09f,.64f,.8f,.46f),WaterQ);
-        for (int32 I=0; I<10; ++I)
-            Disk({-15.+(I%3)*14.,-62.+I*13.8,-25.},{10.,12.,6.},I%2?Snow:Coral);
-        for (int32 Side : {-1,1})
+        for (int32 I=0;I<2;++I)
         {
-            for (int32 Stem=0; Stem<3; ++Stem)
+            auto* Rider=Riders[I].Get();
+            // The base follows the animated crown, the water lags behind the jar.
+            if (!Rider) continue;
+            const int32 Begin = Cursor;
+            const FVector Crown=Rider->GetSocketLocation(TEXT("HeadTop_End"));
+            Basis=FTransform(Turn,Crown+Turn.GetUpVector()*2.);
+            const double Side=I ? -1. : 1.;
+            const FLinearColor Band=I?Coral:ChaosVisualGold;
+            Part(EPart::Post,ESkin::Paint,{0,0,1},{29,29,4},Navy);
+            Part(EPart::Post,ESkin::Paint,{0,0,4},{32,32,3},Band);
+            Lens({0,0,19},{39,39,39},C(.37f,.87f,1.08f,.18f));
+            Part(EPart::Post,ESkin::Glass,{0,0,34},{24,24,12},GlassBlue);
+            Part(EPart::Post,ESkin::Paint,{0,0,40},{28,28,3},Band);
+            Part(EPart::Post,ESkin::Paint,{0,0,41.6},{22,22,.55},Navy);
+            Part(EPart::Block,ESkin::Paint,{0,-13.*Side,41},{10,10,3},Band,FRotator(0,0,Side*22).Quaternion());
+            FVector H(0,Side*10.,34);
+            for (int32 J=1;J<=7;++J)
             {
-                const double X = -4.+Stem*5.;
-                Part(EPart::Ball,ESkin::Paint,{X,Side*(62.-4.*Stem),-17.+Stem*3.},
-                    {4.,7.,24.+Stem*6.},C(.025f,.48f,.19f),FRotator(0,0,Side*(14.*Stem-9.)).Quaternion());
+                const double A=PI*J/7.;
+                const FVector Next(0,Side*(11.+17.*FMath::Sin(A)),24.+10.*FMath::Cos(A));
+                Rod(H,Next,3.8,Band);
+                H=Next;
             }
-        }
-        for (int32 I=0; I<9; ++I)
-        {
-            const double F = FMath::Frac(T*(.38+.02*I)+I*.36);
-            Lens({-15.+I*3.,(I%2 ? 52. : -52.)+6.*FMath::Sin(I+T*3),-21.+F*(Depth-8)},
-                FVector(3.+I%4),C(.68f,1.6f,2.f,.67f));
-        }
-        for (int32 I=0; I<12; ++I)
-        {
-            const double F=FMath::Clamp(Age*2.4,0.,1.);
-            Part(EPart::Ball,ESkin::Glass,{-28.-F*(I+2)*5.,(I%2?1.:-1.)*(50.+F*I*5),34.+F*(100+I*6)-F*F*218.},
-                 {4.,4.,8.},C(.05f,1.12f,2.4f,.78f),FQuat::Identity,Cue.Stage==1 && Age<.42);
-        }
-        const double Swim = T*(Fill<.33 ? 4.3 : 1.65);
-        const double Direction=FMath::Clamp(3.0*FMath::Cos(Swim),-1.,1.);
-        const double FishZ=FMath::Max(-13.,-24.+Depth*.48)+2.*FMath::Cos(Swim*2.);
-        const auto FishTurn=FRotator(8*FMath::Sin(Swim*1.6),90.+90.*(1.-Direction),6.*FMath::Sin(Swim*2.));
-        Basis = FTransform(Turn*FishTurn.Quaternion(),TankFrame.TransformPosition({0,35*FMath::Sin(Swim),FishZ}));
-        auto Fish = [this](FVector Pos,FVector Size,FLinearColor Tint,double Pitch=0.)
-        {
-            Part(EPart::Ball,ESkin::Paint,Pos*1.27,Size*1.27,Tint,FRotator(Pitch,0,0).Quaternion());
-        };
-        Fish({0,0,0},{31,17,21},Coral);
-        Fish({4,0,1},{10,18,21},Snow);
-        Fish({9,0,1},{15,16,19},ChaosVisualGold);
-        Fish({-8,0,1},{4,15,17},Snow);
-        Fish({-3,0,10},{12,4,8},ChaosVisualGold,25);
-        Fish({16,0,0},{3,6,3},Coral);
-        for (int32 I : {-1,1})
-        {
-            Fish({9,7.*I,3},{8,4,9},Snow);
-            Fish({10,9.*I,3},{5,3,6},Navy);
-            Fish({11,10.4*I,4.4},FVector(1.7),Snow);
-            Fish({-4,9.*I,-3},{10,4,7},ChaosVisualGold,30.+18.*FMath::Sin(T*8.));
-            Fish({-18,2.5*FMath::Sin(Swim*6.),5.*I},{16,5,9},Coral,-28.*I);
+            const double Surface=5.+Fill*26.;
+            const double Radius=FMath::Sqrt(FMath::Max(1.,18.5*18.5-FMath::Square(Surface-19.)));
+            const FQuat Wave=(Tilt+FRotator(2.4*FMath::Sin(T*3.2+I),0,3.1*FMath::Sin(T*4+I))).Quaternion();
+            // Five horizontal slices fill the round belly, a tilted meniscus rides on top.
+            for (int32 J=0;J<5;++J)
+            {
+                const double Z=5.+(J+.5)*Fill*5.2;
+                const double D=2.*FMath::Sqrt(FMath::Max(1.,18.*18.-FMath::Square(Z-19.)));
+                Part(EPart::Post,ESkin::Glass,{0,0,Z},{D,D,Fill*5.2+.18},C(.008f,.33f,1.12f,.72f),FQuat::Identity,Fill>.01);
+            }
+            Part(EPart::Ball,ESkin::Glass,{0,0,Surface},{2*Radius,2*Radius,3.8},C(.15f,1.12f,1.45f,.91f),Wave,Fill>.01);
+            for (int32 J=0;J<5;++J)
+            {
+                const FVector Rim=Wave.RotateVector(Circle(T*1.3+J*.6)*Radius*.82);
+                Glow(Rim+FVector(0,0,Surface+1.),FVector(2.4),C(.65f,1.36f,1.65f));
+                const double U=FMath::Clamp(Age*1.7-J*.065,0.,1.);
+                const FVector Drop=Circle(J*2.4+I)*(16.+27.*U)+FVector(0,0,39.+53.*U-115.*U*U);
+                Part(EPart::Ball,ESkin::Glass,Drop,{4,4,7},C(.03f,.64f,1.66f,.84f),FQuat::Identity,Cue.Stage==1 && U>0 && U<1);
+            }
+            if (Rider->bHiddenInGame || !Rider->IsVisible())
+                for (int32 J=Begin;J<Cursor;++J) if (Parts[J].IsValid()) Parts[J]->SetVisibility(false);
         }
     }
 
@@ -262,16 +276,16 @@ struct FTTDEventDisplay
         const double Scale=Burst ? FMath::Clamp((Age-3.)*2.,0.,1.) : 1.;
         const FVector Center = P+FVector(0,0,89);
         Basis=FTransform(Turn,Center);
-        const FVector Radius(200.*(1.+Squash),170.*(1.+Squash),148.*(1.-Squash));
-        Part(EPart::Ball,ESkin::Film,FVector::ZeroVector,Radius*(2*FMath::Max(.01,Scale)),Snow,FQuat::Identity,Scale>.01);
-        for (int32 I=0; I<10; ++I)
+        const FVector Radius(186.*(1.+Squash),176.*(1.+Squash),158.*(1.-Squash));
+        const FQuat Roll(FVector::RightVector,Spin);
+        Part(EPart::Ball,ESkin::Film,FVector::ZeroVector,Radius*(2*FMath::Max(.01,Scale)),Snow,Roll,Scale>.01);
+        Part(EPart::Ball,ESkin::Glass,FVector::ZeroVector,Radius*(1.73*FMath::Max(.01,Scale)),C(.26f,.73f,1.f,.052f),Roll,Scale>.01);
+        for (int32 I=0; I<28; ++I)
         {
-            const double A = .3*FMath::Sin(T*1.1)+I*.035;
-            const double U = I<7 ? .72+A*.31 : .12+.06*I;
-            const double V = FMath::Sqrt(1.-U*U);
-            const FVector S = FVector(-.61*V,(I<7?-.79:.79)*V,U)*Radius*Scale;
-            const double D=I==0 ? 13. : I==7 ? 8. : 3.2;
-            Part(EPart::Ball,ESkin::Glass,S,FVector(D,D,D*1.6),C(.96f,1.26f,1.52f,.81f),FQuat::Identity,Scale>.15);
+            const FVector N=Roll.RotateVector(FVector(FMath::Cos(I*PI/7.)*.79,I<14 ? .613 : -.613,FMath::Sin(I*PI/7.)*.79));
+            const FQuat Face=FRotationMatrix::MakeFromZ(N).ToQuat();
+            Part(EPart::Post,ESkin::Glass,N*Radius*(.931*Scale),{3.4,3.4,23.},C(.33f,.92f,1.17f,.63f),Face,Scale>.15);
+            Part(EPart::Ball,ESkin::Paint,N*Radius*Scale,{8,8,4},I%2 ? Coral:ChaosVisualGold,Face,Scale>.15);
         }
         Basis=FTransform::Identity;
         for (int32 I=0; I<22; ++I)
@@ -322,12 +336,12 @@ struct FTTDEventDisplay
                 const FVector End=From+Ground.RotateVector(Circle(A))*Length;
                 const FQuat Q=Ground*FRotator(0,FMath::RadiansToDegrees(A),0).Quaternion();
                 Part(EPart::Block,ESkin::Glow,(From+End)*.5,{Length+1.,(4.+(J%3)*2.)*Flame,1.3},
-                    J%2 ? C(7.f,.94f,.035f) : C(6.f,.34f,.018f),Q,Crack.bOnRoad);
+                    J%2 ? C(1.45f,.32f,.048f) : C(.85f,.14f,.02f),Q,Crack.bOnRoad);
                 From=End;
             }
             const double Burst=FMath::Frac(Life*4.);
             const FVector FlamePoint=Crack.Point+FVector(8.*FMath::Sin(T*6.+I),0,11.+Burst*106.);
-            Part(EPart::Ball,ESkin::Glow,FlamePoint,{6.,6.,14.},C(7.f,1.8f,.05f),FQuat::Identity,Crack.bOnRoad);
+            Part(EPart::Ball,ESkin::Glow,FlamePoint,{6.,6.,14.},C(1.74f,.52f,.05f),FQuat::Identity,Crack.bOnRoad);
         }
     }
 
@@ -337,7 +351,7 @@ struct FTTDEventDisplay
         // Keep the material stationary between checkpoints, including on steep climbs.
         const FVector Center(Cue.Mark.X,Cue.Mark.Y,Z);
         Basis=FTransform::Identity;
-        Part(EPart::Plane,ESkin::Lava,Center,FVector(36000,36000,1),Coral);
+        Part(EPart::Plane,ESkin::Lava,Center,FVector(360000,360000,1),Coral);
         const FVector Floor(P.X,P.Y,Z);
         const double Heat=FMath::Clamp(1.-(P.Z-Z)/500.,0.,1.);
         Cracks(Vehicle,P,FRotator(0,Vehicle->GetActorRotation().Yaw,0).Quaternion(),T,Heat);
@@ -348,7 +362,7 @@ struct FTTDEventDisplay
             const double Size=6.+I%4*3.;
             const FVector Ember = Floor+Offset+FVector(51.*FMath::Sin(T*2.+I),39.*FMath::Cos(T*2.+I),F*(460.+I%7*85.));
             Part(EPart::Ball,ESkin::Glow,Ember,FVector(Size,Size,Size*1.6)*(1.-F*.88),
-                I%3 ? C(6,.51f,.015f) : C(9,3.8f,.11f));
+                I%3 ? C(1.25f,.19f,.025f) : C(1.98f,.54f,.07f));
         }
         for (int32 I=0; I<11; ++I)
         {
@@ -356,10 +370,10 @@ struct FTTDEventDisplay
             const FVector Offset=Circle(I*2.4)*(235.+(I%5)*150.);
             const double R = 44.+24.*FMath::Sin(I+T*3.);
             const FVector Point=Floor+Offset+FVector(0,0,180.*F*(1.-F)-29.);
-            Glow(Point,FVector(R,R,R*.75),C(4.5f,.39f,.016f));
+            Glow(Point,FVector(R,R,R*.75),C(1.18f,.22f,.022f));
             Disk(Point+FVector(0,0,R*.27),FVector(R*.72,R*.82,R*.32),C(.095f,.023f,.019f));
         }
-        Illuminate(P+FVector(0,0,6),C(1,.125f,.004f),float((18000.+3500.*FMath::Sin(T*11.))*Heat));
+        Illuminate(P+FVector(0,0,6),C(1,.125f,.004f),float((7500.+500.*FMath::Sin(T*2.))*Heat));
     }
 };
 
@@ -368,6 +382,7 @@ void ATTDChaosManager::RemoveEventDisplay()
     if (!EventDisplay) return;
     for (auto M : EventDisplay->Parts) if (M.IsValid()) M->DestroyComponent();
     if (EventDisplay->Light.IsValid()) EventDisplay->Light->DestroyComponent();
+    for (auto Mesh : EventDisplay->Ocean) if (Mesh.IsValid()) Mesh->SetVisibility(true);
     EventDisplay.Reset();
 }
 
@@ -383,8 +398,23 @@ void ATTDChaosManager::DrawEvent(float DeltaSeconds)
     auto& D=*EventDisplay;
     D.Cursor=0;
     if (Active==TEXT("E01")) D.Saucer(Bike.Get(),Cue,P,FRotator(0,Turn.Rotator().Yaw,0).Quaternion(),T,Age);
-    if (Active==TEXT("E02")) D.Aquarium(Cue,P,Turn,V,T,Age,DeltaSeconds);
-    if (Active==TEXT("E03")) D.Bubble(Cue,P,Turn,T,Age);
+    if (Active==TEXT("E02")) D.Pitchers(Bike.Get(),Cue,Turn,V,T,Age,DeltaSeconds);
+    if (Active==TEXT("E03"))
+    {
+        D.Spin = FMath::Fmod(D.Spin + FVector::DotProduct(V,Turn.GetForwardVector())*DeltaSeconds/173.,2.*PI);
+        D.Bubble(Cue,P,Turn,T,Age);
+    }
+    if (Active==TEXT("E04") && bNew)
+    {
+        for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+        {
+            if (It->GetClass()->GetFName()!=TEXT("BP_CartoonWater_Ocean_C")) continue;
+            TInlineComponentArray<UMeshComponent*> Meshes;
+            It->GetComponents(Meshes);
+            for (auto* M : Meshes)
+                if (M && M->IsVisible()) { D.Ocean.Add(M); M->SetVisibility(false); }
+        }
+    }
     if (Active==TEXT("E04")) D.Lava(Bike.Get(),Cue,P,T,Age);
 #if WITH_EDITOR && TT_ENABLE_PRACTICE
     if (bNew) UE_LOG(LogTemp,Display,TEXT("Chaos event visual %s net=%d parts=%d serial=%d"),

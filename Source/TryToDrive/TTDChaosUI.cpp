@@ -1,4 +1,5 @@
 #include "TTDChaosMode.h"
+#include "TTDRideFX.h"
 #include "TTDSound.h"
 #include "TTDMenuCall.h"
 #include "TTDChaosEvents.h"
@@ -10,6 +11,9 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/PanelWidget.h"
+#include "Engine/Font.h"
+#include "Engine/FontFace.h"
+#include "Fonts/CompositeFont.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -101,16 +105,16 @@ const FHint* Hint(FName Key, bool bSolo = false)
     if (bSolo && Key == SoloSwap.Key) return &SoloSwap;
     static const FHint Hints[] = {
         {TEXT("T01"), TEXT("Смена ролей"), TEXT("Switch roles"), TEXT("Поменяйтесь задачами. Один рулит, второй управляет педалями."), TEXT("Swap jobs. One steers, the other controls the pedals.")},
-        {TEXT("T02"), TEXT("Резкий отклик"), TEXT("Quick response"), TEXT("Педали и руль реагируют резче. Нажимайте коротко."), TEXT("Steering and pedals respond faster. Use a light touch.")},
+        {TEXT("T02"), TEXT("Резкий отклик"), TEXT("Quick response"), TEXT("Предел скорости удвоен. Руль и педали реагируют резче."), TEXT("Twice the top speed. Use a light touch.")},
         {TEXT("T04"), TEXT("Всё наоборот"), TEXT("Reversed controls"), TEXT("Лево и право поменялись местами. Вперёд и назад тоже."), TEXT("Left and right are swapped. So are forward and reverse.")},
-        {TEXT("T05"), TEXT("Круиз-контроль"), TEXT("Cruise control"), TEXT("После загрузки нажмите «Вперёд». Удерживайте «Назад» для остановки."), TEXT("After loading, press forward to start. Hold reverse to stop.")},
+        {TEXT("T05"), TEXT("Круиз-контроль"), TEXT("Cruise control"), TEXT("После загрузки нажмите «Вперёд». Удерживайте «Назад» для заднего хода."), TEXT("After loading, press forward to start. Hold reverse to back up.")},
         {TEXT("T06"), TEXT("От первого лица"), TEXT("First person"), TEXT("Осматривайтесь мышью или правым стиком."), TEXT("Look around with the mouse or right stick.")},
         {TEXT("T07"), TEXT("Вид сверху"), TEXT("Bird’s-eye view"), TEXT("Камера над байком. Следите за краями платформ."), TEXT("The camera looks down. Watch the platform edges.")},
-        {TEXT("T08"), TEXT("Широкий угол"), TEXT("Wide angle"), TEXT("Из-за широкого угла препятствия кажутся дальше."), TEXT("Obstacles may look further away than they are.")},
-        {TEXT("T09"), TEXT("Селфи"), TEXT("Selfie"), TEXT("Вращайте селфи-палку мышью или правым стиком на 360° и следите за дорогой."), TEXT("Orbit with the mouse or right stick. Keep an eye on the road.")},
+        {TEXT("T08"), TEXT("Рыбий глаз"), TEXT("Fisheye"), TEXT("По краям кадра дорога изгибается. Держите цель по центру."), TEXT("Obstacles may look further away than they are.")},
+        {TEXT("T09"), TEXT("Селфи"), TEXT("Selfie"), TEXT("Поворачивайте камеру мышью или правым стиком на 75° в каждую сторону."), TEXT("Pan 75° either way with the mouse or right stick.")},
         {TEXT("T10"), TEXT("Туман"), TEXT("Fog"), TEXT("Смотрите под колёса и сбавляйте скорость перед прыжками."), TEXT("Watch the road and slow down before jumps.")},
         {TEXT("T11"), TEXT("Ночной заезд"), TEXT("Night ride"), TEXT("Луна освещает трассу. Рулём направляйте свет фары."), TEXT("Follow the moonlit road and steer the headlight.")},
-        {TEXT("T12"), TEXT("Картонная коробка"), TEXT("Cardboard box"), TEXT("Смотрите через две прорези. Осторожно на поворотах."), TEXT("Look through the two cutouts. Take care on turns.")},
+        {TEXT("T12"), TEXT("Тыква на голове"), TEXT("Pumpkin mask"), TEXT("Смотрите через прорези в тыкве. Осторожно на поворотах."), TEXT("Look through the two cutouts. Take care on turns.")},
         {TEXT("Z01"), TEXT("Большое переднее колесо"), TEXT("Big front wheel"), TEXT("Переднее колесо выше. Оставляйте место над рулём."), TEXT("Allow extra clearance above the handlebars.")},
         {TEXT("Z02"), TEXT("Большое заднее колесо"), TEXT("Big rear wheel"), TEXT("Заднее колесо выше. Осторожнее на перегибах."), TEXT("Leave room for the rear wheel at crests.")},
         {TEXT("Z03"), TEXT("Длинный велосипед"), TEXT("Long bike"), TEXT("Колёса дальше друг от друга. Начинайте поворот заранее."), TEXT("The wheelbase is longer. Turn earlier.")},
@@ -120,8 +124,8 @@ const FHint* Hint(FName Key, bool bSolo = false)
         {TEXT("Z08"), TEXT("Зонт"), TEXT("Umbrella"), TEXT("Прыжки выше и длиннее. Начинайте прыжок раньше."), TEXT("Jumps are higher and longer. Take off earlier.")},
         {TEXT("Z09"), TEXT("Метеоритный дождь"), TEXT("Meteor shower"), TEXT("Раскалённые метки на дороге показывают, куда упадут метеориты."), TEXT("Avoid the glowing marks where meteors will land.")},
         {TEXT("E01"), TEXT("НЛО"), TEXT("UFO"), TEXT("Лучи подхватят байк внутри кольца. Ускорьтесь, чтобы уйти, или используйте луч для прыжка."), TEXT("Leave the ring to escape or ride the beam for extra height.")},
-        {TEXT("E02"), TEXT("Аквариум"), TEXT("Fish delivery"), TEXT("Берегите воду на поворотах и при посадке. Плавная езда восполняет запас."), TEXT("Turn and land gently. A smooth ride refills the tank.")},
-        {TEXT("E03"), TEXT("Мыльный пузырь"), TEXT("Soap bubble"), TEXT("Нажмите «Назад» при посадке, чтобы смягчить отскок. Сильный удар лопнет пузырь."), TEXT("Press reverse on landing to soften the bounce. A hard hit bursts the bubble.")},
+        {TEXT("E02"), TEXT("Кувшины"), TEXT("Water pitchers"), TEXT("Берегите воду на поворотах и при посадке. Плавная езда восполняет запас."), TEXT("Turn and land gently. A smooth ride refills the pitchers.")},
+        {TEXT("E03"), TEXT("Надувной шар"), TEXT("Zorb"), TEXT("Нажмите «Назад» при посадке, чтобы смягчить отскок. Сильный удар лопнет пузырь."), TEXT("Press reverse on landing to soften the bounce. A hard hit bursts the bubble.")},
         {TEXT("E04"), TEXT("Пол — лава"), TEXT("Rising lava"), TEXT("Лава поднимается. Набирайте высоту до следующей контрольной точки."), TEXT("Lava is rising. Climb to the next checkpoint before it catches you.")}
     };
     for (const auto& H : Hints) if (H.Key == Key) return &H;
@@ -132,27 +136,6 @@ const FSlateBrush* White() { return FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"
 const FLinearColor Paper = FLinearColor::FromSRGBColor(FColor(238,226,191));
 const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(52,49,45));
 
-TSharedRef<SWidget> Cardboard()
-{
-    auto Strip = []()
-    {
-        return SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.09f,0.044f,0.012f)).Padding(4)
-            [SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.52f,0.285f,0.1f)).Padding(3)
-            [SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.25f,0.117f,0.042f,1.f))]];
-    };
-    return SNew(SVerticalBox)
-        + SVerticalBox::Slot().FillHeight(0.27f)[Strip()]
-        + SVerticalBox::Slot().FillHeight(0.46f)
-        [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(0.125f)[Strip()]
-            + SHorizontalBox::Slot().FillWidth(0.36f)[SNew(SSpacer)]
-            + SHorizontalBox::Slot().FillWidth(0.03f)[Strip()]
-            + SHorizontalBox::Slot().FillWidth(0.36f)[SNew(SSpacer)]
-            + SHorizontalBox::Slot().FillWidth(0.125f)[Strip()]
-        ]
-        + SVerticalBox::Slot().FillHeight(0.27f)[Strip()];
-}
 }
 
 class FTTDMapKeys final : public IInputProcessor
@@ -694,7 +677,8 @@ FText ATTDChaosManager::HudTitle() const
     if (!H) return State.Phase != uint8(ETTDPhase::ZoneDelay) ? Local(TEXT("Свободный заезд"),TEXT("Free ride"))
                                         : Local(TEXT("Новая зона"),TEXT("New zone"));
     FString Title = IsRussian() ? H->TitleRu : H->TitleEn;
-    if (State.Phase == uint8(ETTDPhase::Manual)) Title += TEXT("    •    F10");
+    if (State.Phase == uint8(ETTDPhase::Manual) && UGameplayStatics::IsGamePaused(this))
+        Title += TEXT("  •  F10");
     const int32 Seconds = FMath::CeilToInt(State.EndTime - ServerTime());
     if (!State.bRestarting && State.Phase == uint8(ETTDPhase::Temporary) && Seconds <= 10 && Seconds > 0)
         Title += IsRussian() ? FString::Printf(TEXT("    •    Смена через %d"), Seconds)
@@ -754,6 +738,24 @@ void ATTDChaosManager::CreateHUD()
 {
     auto* VP = GetWorld()->GetGameViewport();
     if (!VP) return;
+    EffectFont = NewObject<UFont>(this);
+    EffectFont->FontCacheType = EFontCacheType::Runtime;
+    auto& Typeface = EffectFont->GetMutableInternalCompositeFont().DefaultTypeface;
+    auto MakeStyle = [&](FName Weight, const TCHAR* Face, int32 Size, int32 Outline)
+    {
+        auto* Asset = LoadObject<UFontFace>(nullptr,Face);
+        if (Asset) Typeface.Fonts.Emplace_GetRef(Weight).Font = FFontData(Asset);
+        FSlateFontInfo Font = Asset ? FSlateFontInfo(EffectFont.Get(),Size,Weight)
+                                    : FCoreStyle::GetDefaultFontStyle("Bold",Size);
+        Font.OutlineSettings.OutlineSize = Outline;
+        Font.OutlineSettings.OutlineColor = FLinearColor(.025f,.017f,.012f,1.f);
+        return Font;
+    };
+    const auto TitleFont = MakeStyle(TEXT("ExtraBold"),TEXT("/Game/content3_MP/Font_Arabic/Rubik-ExtraBold.Rubik-ExtraBold"),32,3);
+    const auto HelpFont = MakeStyle(TEXT("Medium"),TEXT("/Game/content3_MP/Font_Arabic/Rubik-Medium.Rubik-Medium"),17,2);
+    const auto StatusFont = MakeStyle(TEXT("Bold"),TEXT("/Game/content3_MP/Font_Arabic/Rubik-Bold.Rubik-Bold"),20,2);
+    const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(255,209,94));
+    const FLinearColor Cream = FLinearColor::FromSRGBColor(FColor(255,249,227));
     HUD = SNew(SOverlay).Visibility_Lambda([this]{
 #if TT_ENABLE_PRACTICE
         auto* Practice = GetWorld()->GetSubsystem<UPracticeWorld>();
@@ -761,76 +763,101 @@ void ATTDChaosManager::CreateHUD()
 #endif
         return EVisibility::HitTestInvisible;
     })
-        + SOverlay::Slot()
+        + SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Left).Padding(40,38,0,0)
         [
-            SNew(SBox).Visibility_Lambda([this]{
-                return Active == TEXT("T12") && !UGameplayStatics::IsGamePaused(this)
+            SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(.012f,.008f,.009f,.46f))
+            .Padding(FMargin(9,4)).Visibility_Lambda([this]{
+                return Active==TEXT("T09") && !UGameplayStatics::IsGamePaused(this)
                     ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-            })[Cardboard()]
-        ]
-        + SOverlay::Slot().VAlign(VAlign_Top).Padding(38,46,16,0)
-        [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot().FillWidth(0.37f).HAlign(HAlign_Left)
+            })
             [
-                SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,6,0)
                 [
-                    SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0,0,0,0.48f)).Padding(FMargin(0,0,4,4))
+                    SNew(SBox).WidthOverride(9).HeightOverride(9)
+                    [SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]{
+                        return FSlateColor(FLinearColor(1.f,.045f,.017f,FMath::Frac(ServerTime())<.7 ? 1.f : .32f));
+                    })]
+                ]
+                + SHorizontalBox::Slot().AutoWidth()
+                [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                    .Text(FText::FromString(TEXT("REC")))]
+            ]
+        ]
+        + SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0,48,0,0)
+        [
+            SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",44))
+                .ColorAndOpacity(FLinearColor(1.f,.63f,.04f)).ShadowColorAndOpacity(Ink).ShadowOffset(FVector2D(3,3))
+                .Text(FText::FromString(TEXT("!"))).Visibility_Lambda([this]{
+                    const auto* FX = GetWorld()->GetSubsystem<UTTDRideFX>();
+                    return Active==TEXT("T06") && FX && FX->JumpPrompt() && !State.bRestarting
+                        ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+                })
+        ]
+        + SOverlay::Slot().VAlign(VAlign_Center).HAlign(HAlign_Center)
+        [
+            SAssignNew(Badge,SVerticalBox)
+            .RenderTransformPivot(FVector2D(.5,.5))
+            .RenderTransform_Lambda([this]() -> TOptional<FSlateRenderTransform>
+            {
+                if (!Badge || !HUD) return {};
+                const FVector2D Screen = HUD->GetCachedGeometry().GetLocalSize();
+                if (Screen.X<1 || Screen.Y<1) return {};
+                const FVector2D Content = Badge->GetDesiredSize();
+                const float Age = float(ServerTime()-RevealUntil+6.);
+                const float Travel = Active.IsNone() ? 1.f : FMath::SmoothStep(1.55f,2.25f,Age);
+                const float Unit = FMath::Clamp(float(FMath::Min(Screen.X/1280.,Screen.Y/720.)),.5f,1.8f);
+                const float Scale = Unit*FMath::Lerp(1.f,.74f,Travel);
+                const FVector2D Dock((Screen.X-Content.X*Scale)*.5-32.*Unit,
+                                    (Content.Y*Scale-Screen.Y)*.5+30.*Unit);
+                const FVector2D Offset = FMath::Lerp(FVector2D(0,-Screen.Y*.125),Dock,double(Travel));
+                return FSlateRenderTransform(FScale2f(Scale),FVector2f(Offset));
+            })
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(STextBlock).Font(TitleFont).ColorAndOpacity(Gold)
+                    .ShadowColorAndOpacity(Ink).ShadowOffset(FVector2D(0,3))
+                    .Justification(ETextJustify::Center).WrapTextAt(570)
+                    .Text_UObject(this,&ATTDChaosManager::HudTitle)
+            ]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(SVerticalBox).Visibility_Lambda([this]{
+                    return HasEvent() && Cue.Serial==AppliedSerial && !State.bRestarting ?
+                        EVisibility::HitTestInvisible : EVisibility::Collapsed;
+                })
+                + SVerticalBox::Slot().AutoHeight().Padding(0,3).HAlign(HAlign_Center)
+                [
+                    SNew(STextBlock).Font(StatusFont).ColorAndOpacity(Cream)
+                        .WrapTextAt(520).Justification(ETextJustify::Center)
+                        .Text_UObject(this,&ATTDChaosManager::EventStatus)
+                ]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                [
+                    SNew(SBox).HeightOverride(9).WidthOverride(340)
                     [
-                        SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Paper).Padding(FMargin(12,7))
-                        [
-                            SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight()
-                            [
-                                SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",16)).ColorAndOpacity(Ink)
-                                    .WrapTextAt(444).Text_UObject(this, &ATTDChaosManager::HudTitle)
-                            ]
-                            + SVerticalBox::Slot().AutoHeight()
-                            [
-                                SNew(SVerticalBox).Visibility_Lambda([this]{
-                                    return HasEvent() && Cue.Serial==AppliedSerial && !State.bRestarting ?
-                                        EVisibility::HitTestInvisible : EVisibility::Collapsed;
-                                })
-                                + SVerticalBox::Slot().AutoHeight().Padding(0,4,0,3)
-                                [
-                                    SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Ink)
-                                        .Text_UObject(this,&ATTDChaosManager::EventStatus)
-                                ]
-                                + SVerticalBox::Slot().AutoHeight()
-                                [
-                                    SNew(SBox).HeightOverride(6.f).MinDesiredWidth(237.f)
-                                    [
-                                        SNew(SProgressBar)
-                                        .BorderPadding(FVector2D::ZeroVector)
-                                        .Percent_Lambda([this]() -> TOptional<float> { return EventFraction(); })
-                                        .FillColorAndOpacity_Lambda([this]() -> FSlateColor {
-                                            if (Active==TEXT("E04") || (Active==TEXT("E02") && Cue.Level<30))
-                                                return FLinearColor(1.f,.19f,.045f);
-                                            if (Active==TEXT("E01")) return FLinearColor(.07f,.84f,.47f);
-                                            return Active==TEXT("E02") ? FLinearColor(.055f,.64f,.95f) : FLinearColor(.78f,.36f,.93f);
-                                        })
-                                    ]
-                                ]
-                            ]
-                            + SVerticalBox::Slot().AutoHeight().Padding(0,5,0,3)
-                            [
-                                SNew(SVerticalBox).Visibility_Lambda([this]{
-                                    return ServerTime() < RevealUntil || UGameplayStatics::IsGamePaused(this)
-                                        ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-                                })
-                                + SVerticalBox::Slot().AutoHeight()
-                                [SNew(SBox).HeightOverride(1.5f)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Ink)]]
-                                + SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)
-                                [
-                                    SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",14)).ColorAndOpacity(Ink)
-                                        .WrapTextAt(444).Text_UObject(this, &ATTDChaosManager::HudHelp)
-                                ]
-                            ]
-                        ]
+                        SNew(SProgressBar).BorderPadding(FVector2D::ZeroVector)
+                        .Percent_Lambda([this]() -> TOptional<float> { return EventFraction(); })
+                        .FillColorAndOpacity_Lambda([this]() -> FSlateColor {
+                            if (Active==TEXT("E04") || (Active==TEXT("E02") && Cue.Level<30))
+                                return FLinearColor(1.f,.19f,.045f);
+                            if (Active==TEXT("E02")) return FLinearColor(.055f,.64f,.95f);
+                            if (Active==TEXT("E01")) return FLinearColor(.07f,.84f,.47f);
+                            return FLinearColor(.78f,.36f,.93f);
+                        })
                     ]
                 ]
             ]
-            + SHorizontalBox::Slot().FillWidth(0.63f)[SNew(SSpacer)]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(STextBlock).Font(HelpFont).ColorAndOpacity(Cream).Margin(FMargin(0,6,0,0))
+                    .Justification(ETextJustify::Center).WrapTextAt(500)
+                    .Visibility_Lambda([this]{
+                        return ServerTime()<RevealUntil || UGameplayStatics::IsGamePaused(this)
+                            ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+                    })
+                    .Text_UObject(this,&ATTDChaosManager::HudHelp)
+            ]
         ];
     VP->AddViewportWidgetContent(HUD.ToSharedRef(), 1);
 }

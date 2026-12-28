@@ -7,6 +7,12 @@
 #include "Components/AudioComponent.h"
 #include "Components/PanelWidget.h"
 #include "Components/Slider.h"
+#include "Components/OverlaySlot.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SLeafWidget.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Rendering/DrawElements.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -20,6 +26,8 @@
 #include "InputMappingContext.h"
 #if WITH_EDITOR
 #include "InputKeyEventArgs.h"
+#include "UnrealClient.h"
+#include "Misc/Paths.h"
 #include "Layout/WidgetPath.h"
 #endif
 #include "Widgets/SViewport.h"
@@ -46,6 +54,61 @@ bool Hit(UWidget* W, FVector2D Point)
     for (UWidget* P = W->GetParent(); P; P = P->GetParent())
         if (!Visible(P)) return false;
     return true;
+}
+
+// The arrow tip stays at (0,0). The rear wheel is outside the click point.
+class SBikeCursor final : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SBikeCursor) {}
+    SLATE_END_ARGS()
+    void Construct(const FArguments&) { SetVisibility(EVisibility::HitTestInvisible); }
+    virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(35,38); }
+    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&,
+        FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+    {
+        const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(53,44,33));
+        const FLinearColor Paper = FLinearColor::FromSRGBColor(FColor(255,244,204));
+        const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(247,157,49));
+        auto Line = [&](TArray<FVector2f> Points,FLinearColor Color,float Width)
+        {
+            FSlateDrawElement::MakeLines(Out,++Layer,G.ToPaintGeometry(),MoveTemp(Points),
+                ESlateDrawEffect::None,Color,true,Width);
+        };
+        // Closed pointer with a warm enamel inset.
+        Line({{2,2},{5,25},{12,17},{24,13},{2,2}},Ink,3.f);
+        for (int32 I=0; I<10; ++I)
+        {
+            const float T = I/10.f;
+            Line({{4+T,5+T*17},{20-9*T,13+T*3}},Paper,2.4f);
+        }
+        Line({{12,15},{23,26}},Ink,6);
+        Line({{12,15},{23,26}},Amber,2.5);
+        const FVector2f Hub(22,25);
+        TArray<FVector2f> Rim;
+        for (int32 I=0; I<=32; ++I)
+        {
+            const float A = I*UE_PI/16.f;
+            Rim.Add(Hub + FVector2f(FMath::Cos(A),FMath::Sin(A))*8.5f);
+        }
+        Line({Hub-FVector2f(3,0),Hub+FVector2f(3,0)},Paper,15);
+        for (int32 I=0; I<16; I+=4) Line({Rim[I],Rim[I+16]},Ink,1.3f);
+        Line(Rim,Ink,5.f);
+        Line(Rim,Amber,1.8f);
+        Line({Hub-FVector2f(1,0),Hub+FVector2f(1,0)},Ink,4);
+        return Layer;
+    }
+};
+
+const FSlateBrush* HintBrush(TWeakObjectPtr<UWidget> Item)
+{
+    static const FLinearColor Edge = FLinearColor::FromSRGBColor(FColor(158,128,78));
+    static const FSlateRoundedBoxBrush Normal(FLinearColor::FromSRGBColor(FColor(255,245,210)),9.f,Edge,1.8f);
+    static const FSlateRoundedBoxBrush Hover(FLinearColor::FromSRGBColor(FColor(255,213,122)),9.f,Edge,2.f);
+    static const FSlateRoundedBoxBrush Pressed(FLinearColor::FromSRGBColor(FColor(237,173,73)),9.f,Edge,2.f);
+    auto& App = FSlateApplication::Get();
+    if (!Hit(Item.Get(),App.GetCursorPos())) return &Normal;
+    return App.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton) ? &Pressed : &Hover;
 }
 
 UWidget* Child(UObject* Root, FName Name)
@@ -171,8 +234,41 @@ class FTTDMenuInput final : public IInputProcessor
         Pending = NAME_None;
     }
 
+    TWeakObjectPtr<UGameViewportClient> CursorViewport;
+    TSharedPtr<SWidget> OldDefault, OldHand, BikeCursor;
+    bool bUsedSoftware = false;
+    TMap<TWeakObjectPtr<UWidget>,TWeakPtr<SWidget>> Plates;
+
+    void SetMenuCursor(UGameViewportClient* VP)
+    {
+        if (CursorViewport.Get()==VP && (VP || !BikeCursor)) return;
+        if (auto* Old = CursorViewport.Get())
+        {
+            if (Old->GetSoftwareCursorWidget(EMouseCursor::Default)==BikeCursor)
+                Old->SetSoftwareCursorWidget(EMouseCursor::Default,OldDefault);
+            if (Old->GetSoftwareCursorWidget(EMouseCursor::Hand)==BikeCursor)
+                Old->SetSoftwareCursorWidget(EMouseCursor::Hand,OldHand);
+            Old->SetUseSoftwareCursorWidgets(bUsedSoftware);
+        }
+        OldDefault.Reset();
+        OldHand.Reset();
+        BikeCursor.Reset();
+        CursorViewport = VP;
+        if (!VP) return;
+        bUsedSoftware = VP->GetIsUsingSoftwareCursorWidgets();
+        OldDefault = VP->GetSoftwareCursorWidget(EMouseCursor::Default);
+        OldHand = VP->GetSoftwareCursorWidget(EMouseCursor::Hand);
+        BikeCursor = SNew(TTDMenu::SBikeCursor);
+        VP->SetSoftwareCursorWidget(EMouseCursor::Default,BikeCursor);
+        VP->SetSoftwareCursorWidget(EMouseCursor::Hand,BikeCursor);
+        VP->SetUseSoftwareCursorWidgets(true);
+    }
+
     void Release()
     {
+        SetMenuCursor(nullptr);
+        for (auto It=Plates.CreateIterator();It;++It)
+            if (!It.Key().IsValid() || !It.Value().IsValid()) It.RemoveCurrent();
         ClearPress();
         if (auto* PC = Controller.Get(); PC && PC->bShowMouseCursor)
         {
@@ -261,28 +357,81 @@ class FTTDMenuInput final : public IInputProcessor
         return {Row,TEXT("Focus"),0,Row};
     }
 
-    FHit Hint(UUserWidget* UI, FVector2D Point) const
+    FName HintAction(UWidget* W) const
+    {
+        if (!IsValid(W)) return NAME_None;
+        const auto* Action = FindFProperty<FNameProperty>(W->GetClass(),TEXT("action_key"));
+        const FName Id = Action ? Action->GetPropertyValue_InContainer(W) : NAME_None;
+        auto* Key = TTDMenu::Field(W,TEXT("Keyboard Key"));
+        const FString Icon = Key ? Key->GetName() : FString();
+        if (Id==TEXT("back") || Icon.Contains(TEXT("_ESC_"))) return TEXT("Back");
+        if (Page==EPage::Menu)
+        {
+            if (Id==TEXT("settings_apply")) return TEXT("Apply");
+            if (Id==TEXT("select") || Icon.Contains(TEXT("_E_")) || Icon.Contains(TEXT("_ENTER_")))
+                return TEXT("IA_MenuSubmit");
+        }
+        if (Page==EPage::Lobby)
+        {
+            if (Id==TEXT("leaveLobby")) return TEXT("Back");
+            if (Id==TEXT("toggleReady") || Icon.Contains(TEXT("_Space"))) return TEXT("ia_lobby_ready");
+            if (Id==TEXT("settings") || Icon.Contains(TEXT("_TAB_"))) return TEXT("ia_lobby_settings");
+            if (Id==TEXT("invite") || Icon.Contains(TEXT("_F1_"))) return TEXT("ia_lobby_invite");
+        }
+        return NAME_None;
+    }
+
+    void Decorate(UWidget* W)
     {
         using namespace TTDMenu;
-        auto* Hints = Cast<UPanelWidget>(Child(Child(UI,TEXT("keyHelper")),TEXT("HorizontalBox")));
-        if (!Visible(Hints)) return {};
-        for (int32 I=0; I<Hints->GetChildrenCount(); ++I)
+        auto* Item = Cast<UUserWidget>(W);
+        UWidget* RootWidget = Item ? Item->GetRootWidget() : nullptr;
+        TSharedPtr<SWidget> Slate = RootWidget ? RootWidget->GetCachedWidget() : nullptr;
+        if (!Slate || Slate->GetType()!=TEXT("SOverlay") || Plates.FindRef(W).Pin()==Slate) return;
+        auto* Row = Child(Item,TEXT("HorizontalBox_40"));
+        auto* Slot = Row ? Cast<UOverlaySlot>(Row->Slot) : nullptr;
+        if (!Slot || HintAction(W).IsNone()) return;
+        Slot->SetPadding(FMargin(12,5,21,5));
+        auto Overlay = StaticCastSharedPtr<SOverlay>(Slate);
+        static const FSlateRoundedBoxBrush Shadow(FLinearColor(.1f,.06f,.018f,.35f),9.f);
+        Overlay->AddSlot(-3).Padding(3,4,6,0)
+        [
+            SNew(SBorder).Visibility(EVisibility::HitTestInvisible).Padding(0).BorderImage(&Shadow)
+        ];
+        Overlay->AddSlot(-2).Padding(0,0,9,4)
+        [
+            SNew(SBorder).Visibility(EVisibility::HitTestInvisible).Padding(0)
+                .BorderImage_Static(&HintBrush,TWeakObjectPtr<UWidget>(W))
+        ];
+        Plates.Add(W,Slate);
+#if WITH_EDITOR
+        if (MouseTestEnabled())
+            UE_LOG(LogTemp,Display,TEXT("TTDMouse plate=%s action=%s"),*W->GetName(),*HintAction(W).ToString());
+#endif
+    }
+
+    // Dynamic uw_key children are rebuilt when the page or input device changes.
+    // Backplates and pointer routing must follow the same list, including the host's map shortcut.
+    FHit Hint(UUserWidget* UI, TOptional<FVector2D> Point)
+    {
+        using namespace TTDMenu;
+        for (FName Name : {FName(TEXT("keyHelper")),FName(TEXT("LobbyDifficultiSettings"))})
         {
-            auto* HintWidget = Hints->GetChildAt(I);
-            if (!Hit(HintWidget,Point)) continue;
-            auto* Action = FindFProperty<FNameProperty>(HintWidget->GetClass(),TEXT("action_key"));
-            FName Id = Action ? Action->GetPropertyValue_InContainer(HintWidget) : NAME_None;
-            if (Id == TEXT("settings_apply")) return {HintWidget,TEXT("Apply")};
-            auto* Key = Field(HintWidget,TEXT("Keyboard Key"));
-            const FString Icon = Key ? Key->GetName() : FString();
-            if (Id == TEXT("back") || Icon.Contains(TEXT("_ESC_"))) return {HintWidget,TEXT("Back")};
-            if (Page == EPage::Lobby)
+            if (Page!=EPage::Lobby && Name!=TEXT("keyHelper")) break;
+            auto* Helper = Child(UI,Name);
+            if (!Visible(Helper) || (Point && !Hit(Helper,*Point))) continue;
+            auto* Keys = Cast<UPanelWidget>(Child(Helper,TEXT("HorizontalBox")));
+            if (!Visible(Keys)) continue;
+            for (int32 I=0; I<Keys->GetChildrenCount(); ++I)
             {
-                if (Icon.Contains(TEXT("_Space"))) return {HintWidget,TEXT("ia_lobby_ready")};
-                if (Icon.Contains(TEXT("_TAB_"))) return {HintWidget,TEXT("ia_lobby_settings")};
-                if (Icon.Contains(TEXT("_F1_"))) return {HintWidget,TEXT("ia_lobby_invite")};
+                auto* W = Keys->GetChildAt(I);
+                if (!Point) { Decorate(W); continue; }
+                if (!Hit(W,*Point)) continue;
+                const auto& G = W->GetCachedGeometry();
+                if (G.AbsoluteToLocal(*Point).X>G.GetLocalSize().X-9.) continue;
+                const FName Action = HintAction(W);
+                if (!Action.IsNone()) return {W,Action};
             }
-            if (Page == EPage::Menu && Icon.Contains(TEXT("_ENTER_"))) return {HintWidget,TEXT("IA_MenuSubmit")};
         }
         return {};
     }
@@ -491,6 +640,14 @@ class FTTDMenuInput final : public IInputProcessor
             if (MouseTestEnabled())
                 UE_LOG(LogTemp,Display,TEXT("TTDMouse page=%d root=%s"),int32(Page),*UI->GetName());
 #endif
+        }
+        SetMenuCursor(World()->GetGameViewport());
+        if (Page==EPage::Lobby || (Page==EPage::Menu && Current()))
+        {
+            if (Plates.Num()>24)
+                for (auto It=Plates.CreateIterator();It;++It)
+                    if (!It.Key().IsValid() || !It.Value().IsValid()) It.RemoveCurrent();
+            Hint(UI,TOptional<FVector2D>());
         }
         if (Path && !Map.IsValid()) Map = FindObject<UInputMappingContext>(nullptr,Path);
         if (Page == EPage::Custom && Path)

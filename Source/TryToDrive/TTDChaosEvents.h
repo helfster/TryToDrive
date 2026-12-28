@@ -19,7 +19,7 @@ inline float Tank(float Fill, float Dt, float Stress, float Speed)
 {
     if (Fill <= 0.f) return 0.f;
     const float Rate = Stress > .65f ? (.65f - Stress) * .45f :
-        ((Stress < .30f && Speed > 140.f) ? .045f : 0.f);
+        ((Stress < .30f && Speed > 140.f) ? .0405f : 0.f);
     return FMath::Clamp(Fill + FMath::Clamp(Dt,0.f,.1f) * Rate,0.f,1.f);
 }
 

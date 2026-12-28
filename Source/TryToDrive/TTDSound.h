@@ -32,6 +32,7 @@ private:
     TMap<FName,double> LastPlay;
     TArray<TWeakObjectPtr<UAudioComponent>> Voices;
     FName Current;
+    int32 RubberIndex = 0;
     int32 Previous = -1;
     float PreviousSince = -1.f;
     bool bDanger = false;

@@ -7,8 +7,10 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -26,15 +28,6 @@ void SetNumber(UObject* Object, FName Name, double Number)
     {
         if (P->IsFloatingPoint()) P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Object), Number);
     }
-}
-
-// Keep cosmetics out of the replicated bike's AttachChildren list. Each peer
-// already has the effect id and can follow its own smoothed bike transform.
-void PositionUmbrella(UStaticMeshComponent& Canopy, const AActor& Bike)
-{
-    const double Height = Canopy.GetStaticMesh()->GetBoundingBox().Max.Z * Canopy.GetComponentScale().Z;
-    Canopy.SetWorldLocationAndRotation(Bike.GetActorTransform().TransformPosition(FVector(0,0,290. - Height)),
-        Bike.GetActorQuat());
 }
 
 void PositionLamp(USpotLightComponent& Light, const AActor& Bike, UHybridBikeMovementComponent& Movement)
@@ -95,8 +88,11 @@ void ATTDChaosManager::ClearEffect()
     ClearBikeShape();
     for (auto Stick : Sticks) if (Stick.IsValid()) Stick->Destroy();
     Sticks.Reset();
-    for (auto Box : Boxes) if (Box.IsValid()) Box->DestroyComponent();
-    Boxes.Reset();
+    for (auto& Hat : Pumpkins)
+    {
+        if (Hat.IsValid()) Hat->DestroyComponent();
+        Hat.Reset();
+    }
     if (Moon.IsValid()) Moon->DestroyComponent();
     Moon.Reset();
     if (NightMist.IsValid()) NightMist->DestroyComponent();
@@ -139,9 +135,7 @@ void ATTDChaosManager::UpdateEffect(float DeltaSeconds)
             if (auto* Sound = UTTDSound::Get(GetWorld())) Sound->React(Cue.Stage,Cue.Since,EventFraction());
     }
     if (BikeDisplay) UpdateBikeShape();
-    if (!Boxes.IsEmpty()) FollowProps();
     if (Lamp.IsValid()) PositionLamp(*Lamp.Get(), *Bike.Get(), *Move.Get());
-    if (Umbrella.IsValid()) PositionUmbrella(*Umbrella.Get(), *Bike.Get());
     if (!HasAuthority()) return;
     if (Active == TEXT("T01") && GetNetMode() != NM_Standalone) UpdateRoles(true);
     if (State.bRestarting)
@@ -175,7 +169,10 @@ void ATTDChaosManager::UpdateEffect(float DeltaSeconds)
         NextMeteor = ServerTime() + 1.2;
         Meteors.RemoveAll([](const auto& Item){ return !Item.IsValid(); });
         if (Meteors.Num() >= 3) return;
-        const uint8 Radius = uint8(Random.RandRange(31,49));
+        const auto* Settings = GetDefault<UTTDChaosSettings>();
+        const float MinScale = FMath::Clamp(Settings->MeteorMinScale, .5f, 2.f);
+        const float MaxScale = FMath::Clamp(Settings->MeteorMaxScale, MinScale, 2.f);
+        const uint8 Radius = uint8(FMath::RoundToInt(41.f * Random.FRandRange(MinScale, MaxScale)));
         const FVector Ahead = Bike->GetVelocity().GetClampedToMaxSize(750) * 0.85;
         const FVector Forward = Bike->GetActorForwardVector().GetSafeNormal2D();
         const FVector Right = Bike->GetActorRightVector().GetSafeNormal2D();
@@ -242,12 +239,26 @@ bool UTTDChaosView::ModifyCamera(float DeltaTime, FMinimalViewInfo& POV)
             POV.Location = LocalStick->Eye;
             POV.Rotation = (LocalStick->Pivot - POV.Location).Rotation();
             POV.FOV = 86;
+            POV.PostProcessSettings.bOverride_VignetteIntensity = true;
+            POV.PostProcessSettings.VignetteIntensity = .42f;
+            POV.PostProcessBlendWeight = 1.f;
         }
+        return false;
+    }
+    if (Effect == TEXT("T10") || Effect == TEXT("T12"))
+    {
+        if (auto* Mist = Cast<UMaterialInstanceDynamic>(Lens))
+        {
+            const FVector P = Bike->GetActorLocation();
+            Mist->SetVectorParameterValue(TEXT("BikePosition"),FLinearColor(P.X,P.Y,P.Z,1));
+        }
+        if (Lens) POV.PostProcessSettings.AddBlendable(Lens,1.f);
+        POV.PostProcessBlendWeight = 1.f;
         return false;
     }
     if (Effect == TEXT("T08"))
     {
-        POV.FOV = 109.f;
+        POV.FOV = 118.f;
         if (Lens) POV.PostProcessSettings.AddBlendable(Lens,1.f);
         POV.PostProcessSettings.bOverride_VignetteIntensity = true;
         POV.PostProcessSettings.VignetteIntensity = 0.6f;
@@ -264,26 +275,23 @@ bool UTTDChaosView::ModifyCamera(float DeltaTime, FMinimalViewInfo& POV)
         PP.bOverride_AutoExposureBiasCurve = true;
         PP.AutoExposureBiasCurve = nullptr;
         PP.bOverride_AutoExposureBias = true;
-        PP.AutoExposureBias = -1.f;
+        PP.AutoExposureBias = -2.f;
         POV.PostProcessBlendWeight = 1.f;
         return false;
     }
-    const FRotator Heading(0, Bike->GetActorRotation().Yaw, 0);
+    const bool bFirst = Effect == TEXT("T06");
+    const FVector Nose = Bike->GetActorForwardVector();
+    if (!bHeadingSet)
+    {
+        TopYaw = float(Bike->GetActorRotation().Yaw);
+        bHeadingSet = true;
+    }
+    // A somersault reverses the projected nose. Hold heading while inverted
+    // and blend back to the real direction after the bike rights itself.
+    TopYaw = TTDTopHeading(TopYaw,Nose,Bike->GetActorUpVector().Z,DeltaTime);
+    const FRotator Heading(0, bFirst ? Bike->GetActorRotation().Yaw : TopYaw, 0);
     const FVector Forward = Heading.Vector();
     const FVector Center = Bike->GetActorLocation() + FVector(0,0,98);
-    const bool bFirst = Effect == TEXT("T06");
-    const FVector Wanted = bFirst ? Center + Forward * 118 + FVector(0,0,38)
-        : Center - Forward * 160 + FVector(0,0,1060);
-    FHitResult Hit;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(ChaosCamera), false, Bike.Get());
-    FVector Eye = Wanted;
-    if (GetWorld()->SweepSingleByChannel(Hit, Center, Wanted, FQuat::Identity, ECC_Camera,
-        FCollisionShape::MakeSphere(14), Query))
-    {
-        if (Hit.bStartPenetrating || Hit.Distance < (bFirst ? 80 : 155)) return false;
-        Eye = Hit.Location;
-    }
-    POV.Location = Eye;
     if (bFirst && CameraOwner)
     {
         if (auto* PC = CameraOwner->GetOwningPlayerController(); PC && !PC->bShowMouseCursor && !UGameplayStatics::IsGamePaused(this))
@@ -292,11 +300,45 @@ bool UTTDChaosView::ModifyCamera(float DeltaTime, FMinimalViewInfo& POV)
             FVector2D Stick = FVector2D::ZeroVector;
             PC->GetInputMouseDelta(X,Y);
             PC->GetInputAnalogStickState(EControllerAnalogStick::CAS_RightStick, Stick.X, Stick.Y);
-            LookYaw = FMath::UnwindDegrees(float(LookYaw + X * .22f + Stick.X * DeltaTime * 160.f));
-            LookPitch = FMath::Clamp(float(LookPitch - Y * .20f + Stick.Y * DeltaTime * 105.f), -78.f, 78.f);
+            LookYaw = FMath::UnwindDegrees(float(LookYaw + X * .69f + Stick.X * DeltaTime * 160.f));
+            LookPitch = FMath::Clamp(float(LookPitch + Y * .59f + Stick.Y * DeltaTime * 105.f), -78.f, 78.f);
         }
     }
-    POV.Rotation = bFirst ? FRotator(LookPitch, Heading.Yaw + LookYaw, 0) : (Center - Eye).Rotation();
+    FVector Origin = Center;
+    FVector Wanted = Center - Forward * 160 + FVector(0,0,1060);
+    FQuat Eyes = Bike->GetActorQuat();
+    if (bFirst)
+    {
+        if (!EyeRider.IsValid())
+        {
+            const auto* PC = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr;
+            const auto* Index = PC && GetWorld()->GetNetMode()!=NM_Standalone
+                ? FindFProperty<FIntProperty>(PC->GetClass(),TEXT("_index")) : nullptr;
+            const int32 Seat = Index ? FMath::Clamp(Index->GetPropertyValue_InContainer(PC),0,1) : 0;
+            auto* Rider = TTDFindRider(Bike.Get(),Seat);
+            if (!Rider || !Rider->DoesSocketExist(TEXT("Head"))) return false;
+            EyeRider = Rider;
+            // Keep the seat's forward axis, stripping only the authored head-bone basis.
+            RestHead = Eyes.Inverse() * Rider->GetSocketQuaternion(TEXT("Head"));
+        }
+        const FTransform Head = EyeRider->GetSocketTransform(TEXT("Head"));
+        Eyes = (Head.GetRotation()*RestHead.Inverse()).GetNormalized();
+        Origin = FMath::Lerp(Head.GetLocation(),EyeRider->GetSocketLocation(TEXT("HeadTop_End")),.34);
+        // Orbit the head on free-look so the rider's own face stays behind the lens.
+        Wanted = Origin + Eyes.RotateVector(FRotator(0,LookYaw,0).Vector())*6.;
+    }
+    FHitResult Hit;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ChaosCamera), false, Bike.Get());
+    FVector Eye = Wanted;
+    if (GetWorld()->SweepSingleByChannel(Hit, Origin, Wanted, FQuat::Identity, ECC_Camera,
+        FCollisionShape::MakeSphere(bFirst ? 4.f : 14.f), Query))
+    {
+        if (bFirst && (Hit.bStartPenetrating || Hit.Distance < 3)) Eye = Origin;
+        else if (!Hit.bStartPenetrating && Hit.Distance > 1)
+            Eye = bFirst ? Hit.Location : Center+(Wanted-Center)*FMath::Max(.16f,Hit.Time);
+    }
+    POV.Location = Eye;
+    POV.Rotation = bFirst ? (Eyes * FRotator(LookPitch,LookYaw,0).Quaternion()).Rotator() : (Center - Eye).Rotation();
     POV.FOV = bFirst ? 110.f : 90.f;
     return false;
 }
@@ -308,7 +350,7 @@ void ATTDChaosManager::SetupView()
     bProfile = FParse::Param(FCommandLine::Get(), TEXT("TTDProfile"));
 #endif
     if (bProfile || Active == TEXT("T06") || Active == TEXT("T07") || Active == TEXT("T08")
-        || Active == TEXT("T09") || Active == TEXT("T11"))
+        || Active == TEXT("T09") || Active == TEXT("T10") || Active == TEXT("T11") || Active == TEXT("T12"))
     {
         if (auto* PCM = UGameplayStatics::GetPlayerCameraManager(this, 0))
         {
@@ -317,8 +359,14 @@ void ATTDChaosManager::SetupView()
             {
                 View->Bike = Bike.Get();
                 View->Effect = bProfile ? FName(TEXT("Profile")) : Active;
+                if (Active==TEXT("T06")) View->LookPitch = -26.f;
                 if (Active == TEXT("T08"))
                     View->Lens = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/content0/worlds/overworld_chaos/M_ChaosLens.M_ChaosLens"));
+                if (Active == TEXT("T10"))
+                    if (auto* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/content0/worlds/overworld_chaos/M_ChaosMist.M_ChaosMist")))
+                        View->Lens = UMaterialInstanceDynamic::Create(Base,View.Get());
+                if (Active == TEXT("T12"))
+                    View->Lens = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/content0/worlds/overworld_chaos/M_ChaosGourd.M_ChaosGourd"));
             }
         }
     }
@@ -377,16 +425,17 @@ void ATTDChaosManager::SetupView()
         Lamp->SetMobility(EComponentMobility::Movable);
         PositionLamp(*Lamp.Get(), *Bike.Get(), *Move.Get());
         Lamp->SetIntensityUnits(ELightUnits::Candelas);
-        Lamp->SetIntensity(64.f);
+        Lamp->SetIntensity(158.f);
+        Lamp->SetLightColor(FLinearColor(1.f,.67f,.12f));
         Lamp->SetAttenuationRadius(2600);
-        Lamp->SetOuterConeAngle(34);
-        Lamp->SetInnerConeAngle(14);
+        Lamp->SetOuterConeAngle(37.4f);
+        Lamp->SetInnerConeAngle(15.4f);
         Lamp->SetCastShadows(false);
         Lamp->RegisterComponent();
     }
     if (Active == TEXT("Z08"))
     {
-        auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/content3_MP/LowPolyNatureLocationsPack/Static_Meshes/Beach/SM_BEACH_UMBRELLA_RED.SM_BEACH_UMBRELLA_RED"));
+        auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/content0/workspots/bike_dev/Variants/Z08/SM_Tandem_Umbrella.SM_Tandem_Umbrella"));
         if (!Mesh) return;
         Umbrella = NewObject<UStaticMeshComponent>(this);
         Umbrella->SetMobility(EComponentMobility::Movable);
@@ -394,10 +443,8 @@ void ATTDChaosManager::SetupView()
         Umbrella->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Umbrella->SetGenerateOverlapEvents(false);
         Umbrella->SetCanEverAffectNavigation(false);
-        const auto Box = Mesh->GetBoundingBox();
-        const double Scale = 265. / FMath::Max(1., Box.GetSize().X);
-        Umbrella->SetRelativeScale3D(FVector(Scale));
-        PositionUmbrella(*Umbrella.Get(), *Bike.Get());
+        Umbrella->SetupAttachment(Bike->GetRootComponent());
+        Umbrella->SetRelativeTransform(FTransform(FVector(-8,0,30)));
         Umbrella->RegisterComponent();
     }
 }

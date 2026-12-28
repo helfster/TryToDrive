@@ -2,12 +2,16 @@
 
 ## Мышь и звуки меню
 
+- Подсказки `uw_key` создаются заново при смене страницы. В `TTDMenuPointer.cpp` функции `HintAction` и `Hint` связывают подложку и клик с одним действием. В лобби проверь обе группы, нижнюю `KeyHelper` и верхнюю `LobbyDifficultiSettings`. Курсор заменяет Default и Hand на время меню. После закрытия паузы восстанавливаются прежние виджеты курсора.
+
 - [TTDMenuPointer](../../../Source/TryToDrive/TTDMenuPointer.cpp) подключается на время работы GameInstance. Для основной панели и паузы использует экземпляры строк из `uw_menu.currentButtons`. Выбор идёт через `SelectButton`, нажатие через `Press`. При замене панели не пропускай клик со старой строки на новую. Проверяй курсор после закрытия паузы.
 - В настройках обе стрелки и колесо передают в `ChangeValue` один шаг типа double. Существующий Blueprint ограничивает индекс диапазоном. Вызов старой ветки Click Left/Right вдобавок к этому повторно сдвинет значение. В UE 5.9 `USlider::SetValue` уже вызывает `OnValueChanged`.
 - ПКМ отправляет действие «Назад» активного контекста Enhanced Input. Карточки карт обрабатывают нажатие в [TTDChaosUI](../../../Source/TryToDrive/TTDChaosUI.cpp). Существующий MetaSound выделения в `uw_menu` имеет приоритет. Запасной звук нужен только если компонент не играет.
 - Для проверки меню в локальном режиме редактора есть [сценарий мыши](../../../Source/TryToDrive/Tests/TTDMenuPointerTest.inl). Используй `-TTDMouseTest -RenderOffscreen -NoSteam` с Null OSS на mainMenu и добавь `-TTDMouseTitle` для входа левой кнопкой или команду `ttd.TestLocalMenu` для входа клавишей Enter. Для проверки паузы на карте добавь `-TTDMousePause` без команды меню. Тест использует координаты виджетов и не перемещает системную мышь.
 
 ## Жизненный цикл HUD
+
+- В `uw_gameplay_base` таймер с рестартами и `Player_0_VB` привязаны к левому нижнему углу. При изменении размера таймера проверь отступ до подсказок. Заголовок эффекта, описание и шкала события создаются в `ATTDChaosManager::CreateHUD`. Время движения отсчитывается от смены эффекта, обновление значения шкалы не запускает движение повторно.
 
 - На [картах заезда](../Architecture.md) BeginPlay в hud_gameplay_base связан с CreateWidget(uw_gameplay_base) → запись ui_reference. В выгрузке exec у записи нет продолжения к AddToViewport. При пропаже HUD первым делом проверь, где именно виджет добавляется на экран. Это наблюдение по графу, видимость в игре не проверялась.
 - В Construct у uw_gameplay_base есть подписки OnContrllerDeviceChanged (именно так названо в проекте) и On Control Changed у controller_base. В обработчике управления есть SetVisibility и ForceLoad. Смена устройства начинается в myGameInstance → On Any Key Event, где задаётся bIsController и вызывается OnContrllerDeviceChanged.

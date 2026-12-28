@@ -39,7 +39,7 @@ const TMap<FName,TArray<FLayer>>& Bank()
         {TEXT("Z09"), {{TEXT("Rush"), 0.23f, 0.68f}, {TEXT("Thud"), 0.17f, 0.56f}}},
         {TEXT("E01"), {{TEXT("Tractor"), 0.2f, 1.1f}}},
         {TEXT("E02"), {{TEXT("Splash"), 0.34f, 0.96f}, {TEXT("Pop"), 0.12f, 1.37f}}},
-        {TEXT("E03"), {{TEXT("Pop"), 0.2f, 0.74f}, {TEXT("Rush"), 0.12f, 1.5f}}},
+        {TEXT("E03"), {{TEXT("RubberC"), 0.30f, 0.85f}, {TEXT("Rush"), 0.12f, 1.5f}}},
         {TEXT("E04"), {{TEXT("Simmer"), 0.34f, 0.88f}, {TEXT("Steam"), 0.18f, 0.53f}}},
         {TEXT("Navigate"), {{TEXT("Key1"), 0.37f, 1.12f}}},
         {TEXT("Confirm"), {{TEXT("Key2"), 0.5f, 1.04f}}},
@@ -51,9 +51,11 @@ const TMap<FName,TArray<FLayer>>& Bank()
         {TEXT("Scan"), {{TEXT("Tractor"), 0.15f, 1.35f}}},
         {TEXT("Splash"), {{TEXT("Splash"), 0.24f, 1.19f}}},
         {TEXT("Fail"), {{TEXT("Thud"), 0.33f, 0.81f}, {TEXT("Steam"), 0.18f, 0.74f}}},
-        {TEXT("Bounce"), {{TEXT("Boing"), 0.3f, 1.49f}}},
-        {TEXT("Burst"), {{TEXT("Pop"), 0.4f, 1.25f}}},
-        {TEXT("Inflate"), {{TEXT("Rush"), 0.16f, 1.36f}, {TEXT("Pop"), 0.22f, 0.81f}}},
+        {TEXT("Bounce"), {{TEXT("RubberA"), 0.43f, 1.f}}},
+        {TEXT("BounceB"), {{TEXT("RubberB"), 0.40f, 1.f}}},
+        {TEXT("BounceC"), {{TEXT("RubberC"), 0.43f, 1.f}}},
+        {TEXT("Burst"), {{TEXT("RubberRip"), 0.48f, 1.f}}},
+        {TEXT("Inflate"), {{TEXT("Rush"), 0.16f, 1.36f}, {TEXT("RubberB"), 0.24f, 0.75f}}},
         {TEXT("Warning"), {{TEXT("Simmer"), 0.26f, 1.43f}, {TEXT("Steam"), 0.23f, 1.13f}}},
         {TEXT("Impact"), {{TEXT("Thud"), 0.42f, 0.84f}, {TEXT("Steam"), 0.22f, 1.24f}}},
     };
@@ -188,7 +190,13 @@ void UTTDSound::EndEffect(bool bNotify)
 void UTTDSound::React(int32 Stage, float Since, float Remaining)
 {
     const FName Cue = TTDAudio::Reaction(Current, Previous, Stage);
-    if (!Cue.IsNone()) Play(Cue,false,.18);
+    if (Cue == TEXT("Bounce"))
+    {
+        static const FName Bounce[] = { TEXT("Bounce"), TEXT("BounceB"), TEXT("BounceC") };
+        RubberIndex = (RubberIndex+1) % UE_ARRAY_COUNT(Bounce);
+        Play(Bounce[RubberIndex],false,.24);
+    }
+    else if (!Cue.IsNone()) Play(Cue,false,.18);
     else if (Current == TEXT("E02") && Stage == 1 && Previous == 1 && Since != PreviousSince)
         Play(TEXT("Splash"),false,.55);
     if (Current == TEXT("E04") && Stage != 4)

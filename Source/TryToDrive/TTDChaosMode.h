@@ -83,13 +83,13 @@ struct FTTDChaosZone
     UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E01 - Allow in singleplayer", EditCondition="bSaucer"))
     bool bSaucerSingleplayer = true;
 
-    UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E02 - Fish delivery"))
+    UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E02 - Water pitchers"))
     bool bAquarium = true;
 
     UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E02 - Allow in singleplayer", EditCondition="bAquarium"))
     bool bAquariumSingleplayer = true;
 
-    UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E03 - Soap bubble"))
+    UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E03 - Zorb"))
     bool bBubble = true;
 
     UPROPERTY(EditAnywhere, Category="Events", meta=(DisplayName="E03 - Allow in singleplayer", EditCondition="bBubble"))
@@ -139,23 +139,11 @@ public:
     UPROPERTY(Config, EditAnywhere, Category="Zones", meta=(ClampMin="600",ClampMax="900"))
     int32 MinimumSeconds = 600;
 
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z01 - Front radius scale", ClampMin="1.1", ClampMax="1.85"))
-    float FrontSize = 1.55f;
+    UPROPERTY(Config, EditAnywhere, Category="Meteors", meta=(ClampMin="0.5",ClampMax="2.0"))
+    float MeteorMinScale = 0.8f;
 
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z02 - Rear radius scale", ClampMin="1.1", ClampMax="1.75"))
-    float RearSize = 1.45f;
-
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z03 - Wheelbase scale", ClampMin="1.1", ClampMax="1.65"))
-    float LongSize = 1.36f;
-
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z04 - Wheelbase scale", ClampMin="0.78", ClampMax="0.95"))
-    float ShortSize = 0.82f;
-
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z06 - Eccentricity factor", ClampMin="0.04", ClampMax="0.18"))
-    float OvalSize = 0.11f;
-
-    UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z07 - Sphere radius scale", ClampMin="1", ClampMax="1.35"))
-    float BallSize = 1.18f;
+    UPROPERTY(Config, EditAnywhere, Category="Meteors", meta=(ClampMin="0.5",ClampMax="2.0"))
+    float MeteorMaxScale = 1.5f;
 
     UPROPERTY(Config, EditAnywhere, Category="Bike", meta=(DisplayName="Z07 - Lateral grip scale", ClampMin="0.1", ClampMax="0.85"))
     float BallGrip = 0.32f;
@@ -172,7 +160,7 @@ public:
     bool bSoloT06 = true;
     UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T07 - Bird's-eye view"))
     bool bSoloT07 = true;
-    UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T08 - Wide angle"))
+    UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T08 - Fisheye"))
     bool bSoloT08 = true;
     UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T09 - Selfie"))
     bool bSoloT09 = true;
@@ -180,7 +168,7 @@ public:
     bool bSoloT10 = true;
     UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T11 - Night ride"))
     bool bSoloT11 = true;
-    UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T12 - Cardboard box"))
+    UPROPERTY(Config, EditAnywhere, Category="Singleplayer | Temporary", meta=(DisplayName="T12 - Pumpkin mask"))
     bool bSoloT12 = true;
 
     TArray<FName> TemporaryPool(bool bSolo) const;
@@ -248,6 +236,8 @@ public:
     FVector Eye = FVector::ZeroVector;
     FVector Pivot = FVector::ZeroVector;
     bool bReady = false;
+    FVector Grip = FVector::ZeroVector;
+    FVector Shaft = FVector::ForwardVector;
 private:
     UPROPERTY(Replicated)
     uint16 Packed = 0;
@@ -261,6 +251,8 @@ private:
     TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 };
 
+USkeletalMeshComponent* TTDFindRider(AActor* Bike, int32 Seat);
+
 UCLASS()
 class UTTDChaosView : public UCameraModifier
 {
@@ -271,8 +263,12 @@ public:
     UPROPERTY(Transient)
     TObjectPtr<class UMaterialInterface> Lens;
     TWeakObjectPtr<ATTDChaosStick> LocalStick;
+    TWeakObjectPtr<USkeletalMeshComponent> EyeRider;
+    FQuat RestHead = FQuat::Identity;
     float LookYaw = 0.f;
-    float LookPitch = -6.f;
+    float LookPitch = -20.f;
+    float TopYaw = 0.f;
+    bool bHeadingSet = false;
     APlayerCameraManager* GetCameraOwner() const { return CameraOwner.Get(); }
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& POV) override;
 };
@@ -377,13 +373,15 @@ private:
     TArray<TWeakObjectPtr<USceneComponent>> DayLights;
     TWeakObjectPtr<class UExponentialHeightFogComponent> NightMist;
     TArray<TWeakObjectPtr<ATTDChaosStick>> Sticks;
-    TArray<TWeakObjectPtr<UStaticMeshComponent>> Boxes;
+    TWeakObjectPtr<UStaticMeshComponent> Pumpkins[2];
     void SetupProps();
-    void FollowProps();
     TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
     float OldDensity = 0, OldFalloff = 0, OldStart = 0;
     TArray<TWeakObjectPtr<AActor>> Meteors;
     TArray<TWeakObjectPtr<APlayerState>> Swapped;
+    UPROPERTY(Transient)
+    TObjectPtr<class UFont> EffectFont;
+    TSharedPtr<class SVerticalBox> Badge;
     TSharedPtr<SWidget> HUD;
 #if TT_ENABLE_PRACTICE
     int32 TestStep = 0;
@@ -396,6 +394,7 @@ private:
     int32 LoggedCueSerial = 0;
     uint8 LoggedCueStage = 0;
     void DriveCheck(double Now);
+    void InputCheck(double Now);
     TOptional<FTransform> DriveStart;
     int32 DrivePhase = 0;
     double LaunchAt = 0, LaunchZ = 0, JumpHeight = 0;

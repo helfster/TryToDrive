@@ -25,6 +25,7 @@ public:
     void Burst(FName Cue, FVector P, float Power);
     void Signal(AActor* Source, FName Cue);
     void YieldAudio();
+    bool JumpPrompt() const { return Clock < JumpUntil; }
 
 private:
     friend struct FTTDRiderCollision;
@@ -61,6 +62,7 @@ private:
     FVector Incoming = FVector::ZeroVector;
     FAccent Pending;
     FAccent Outgoing;
+    float JumpUntil = 0;
     float Clock = 0, Seek = 0, Silence = 0, Air = 0, Ground = 0, SlipAt = 0, RushAt = 0;
     float QuietUntil = 0, VoiceUntil = 0, NextPass = 0, NextCheck = 0;
     int32 Rank = 0, VisualRank = 0, Epoch = -1, Ticket = -1;

@@ -2,7 +2,8 @@
 
 #include "HybridBikeMovementComponent.h"
 #include "TTDRideFX.h"
-#include "ChaosVehicleWheel.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -34,23 +35,24 @@ void FTTDRiderCollision::Bind(UHybridBikeMovementComponent& Movement, USkeletalM
     }
     bBound = true;
 
-    // Mirror the same stock-to-visual transform as ApplyBikeShape, including on a server without visuals.
-    if (!Shape.Code || Shape.Code == 6 || !Body.GetSkeletalMeshAsset() || Movement.WheelSetups.Num() != 2)
-        return;
-
-    FVector Hubs[2];
-    float Radii[2];
-    for (int32 Index = 0; Index < 2; ++Index)
+    // The running Chaos vehicle owns its solver constraints. Use the authored
+    // chassis boxes for supplemental contacts without recreating that body.
+    if (!Shape.Code) return;
+    auto* Asset = LoadObject<UPhysicsAsset>(nullptr,*Shape.AssetPath(true));
+    auto* Model = LoadObject<USkeletalMesh>(nullptr,*Shape.AssetPath());
+    if (!Asset || !Model) return;
+    for (const auto& Setup : Asset->SkeletalBodySetups)
     {
-        const auto& Setup = Movement.WheelSetups[Index];
-        if (!Setup.WheelClass)
-            return;
-        const UChaosVehicleWheel* Wheel = Setup.WheelClass.GetDefaultObject();
-        Radii[Index] = Wheel->WheelRadius;
-        Hubs[Index] = Body.GetSkeletalMeshAsset()->GetComposedRefPoseMatrix(Setup.BoneName).GetOrigin()
-            + Wheel->Offset + Setup.AdditionalOffset;
+        if (!Setup || !Setup->AggGeom.BoxElems.Num()) continue;
+        const FTransform Bone(Model->GetComposedRefPoseMatrix(Setup->BoneName));
+        for (const auto& Box : Setup->AggGeom.BoxElems)
+        {
+            FFrameBox FrameBox;
+            FrameBox.Local = Box.GetTransform() * Bone;
+            FrameBox.Extent = FVector(Box.X,Box.Y,Box.Z)*.5;
+            FrameBoxes.Add(FrameBox);
+        }
     }
-    Geometry.Emplace(Shape, Hubs[0], Hubs[1], Radii[0], Radii[1]);
 }
 
 void FTTDRiderCollision::Step(UHybridBikeMovementComponent& Movement, USkeletalMeshComponent& Body,
@@ -88,8 +90,22 @@ void FTTDRiderCollision::Step(UHybridBikeMovementComponent& Movement, USkeletalM
     double StrongestHit = 155.; // cm/s, ignore gentle brushing and resting contacts
     FVector AccentPoint = FVector::ZeroVector;
     bool bHead = false;
-    for (FRider& Rider : Riders)
+    for (const FFrameBox& Box : FrameBoxes)
     {
+        const FTransform Pose = Box.Local * Frame;
+        const FVector P = Pose.GetLocation();
+        const FVector Velocity = Body.GetPhysicsLinearVelocityAtPoint(P);
+        FHitResult Hit;
+        if (World->SweepSingleByChannel(Hit,P,P+Velocity*LookAhead,Pose.GetRotation(),ECC_WorldDynamic,
+            FCollisionShape::MakeBox(Box.Extent),Params,Response) && !Hit.bStartPenetrating && Hit.Normal.Z < .55)
+        {
+            const FVector Surface = Hit.GetComponent() ? Hit.GetComponent()->GetComponentVelocity() : FVector::ZeroVector;
+            Impact.Consider(Hit.Normal,Body.GetPhysicsLinearVelocity()-Surface,false);
+        }
+    }
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        FRider& Rider = Riders[Index];
         const bool bWasTouching = Rider.bTouching;
         Rider.bTouching = false;
         const USkeletalMeshComponent* Mesh = Rider.Mesh.Get();
@@ -103,9 +119,9 @@ void FTTDRiderCollision::Step(UHybridBikeMovementComponent& Movement, USkeletalM
         auto ToWorld = [&](const FVector& Joint)
         {
             const FVector Position = Mesh->GetComponentTransform().TransformPosition(Joint);
-            if (!Geometry.IsSet())
+            if (!Shape.Code)
                 return Position;
-            return Frame.TransformPosition(Geometry->Place(Frame.InverseTransformPosition(Position)));
+            return Frame.TransformPosition(Shape.SeatDelta[Index].TransformPosition(Frame.InverseTransformPosition(Position)));
         };
         // Spine1 is about one radius above the seat, Head is the base of the skull.
         const FVector Low = ToWorld(Pose[Rider.Spine].GetLocation());

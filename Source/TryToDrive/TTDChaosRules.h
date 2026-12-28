@@ -18,11 +18,17 @@ inline bool TTDWaitForForward(bool Waiting, float Forward)
     return Waiting && Forward < .1f;
 }
 
+inline float TTDTopHeading(float Previous, const FVector& Nose, double UpZ, float Dt)
+{
+    if (UpZ<=.28 || Nose.SizeSquared2D()<=.32) return Previous;
+    return FMath::FixedTurn(Previous,float(Nose.Rotation().Yaw),Dt*175.f);
+}
+
 inline float TTDSharpAxis(float Value)
 {
     const float X = FMath::Abs(Value);
     if (X <= .045f) return 0.f;
-    return FMath::Sign(Value) * FMath::Sqrt(FMath::Min(1.f,(X-.045f)/.36f));
+    return FMath::Sign(Value) * FMath::Min(1.f,1.2f * FMath::Sqrt((X-.045f)/.36f));
 }
 
 // Brake wins even at the beginning of analog travel. Speed is in cm/s.
